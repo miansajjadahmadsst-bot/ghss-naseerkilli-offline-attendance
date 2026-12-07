@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "GHSS Naseer Killi Offline Attendance",
+  "short_name": "GHSS Attendance",
+  "description": "Teacher offline student attendance system",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1f5f9",
+  "theme_color": "#123b67",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

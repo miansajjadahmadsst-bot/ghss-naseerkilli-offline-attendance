@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#123b67">
+<meta name="description" content="GHSS Naseer Killi offline teacher attendance">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<title>GHSS Naseer Killi | Offline Attendance</title>
+<style>
+:root{--navy:#123b67;--green:#15803d;--red:#b91c1c;--amber:#b45309;--bg:#f1f5f9;--ink:#172033;--muted:#64748b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,Helvetica,sans-serif}
+header{background:var(--navy);color:white;padding:18px 12px;text-align:center}
+header h1{font-size:18px;margin:0 0 6px;font-weight:800}header p{margin:0;font-size:12px}
+main{max-width:850px;margin:18px auto;padding:0 12px 30px}.card{background:#fff;border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 3px 14px #0f172a12}
+h2{font-size:17px;margin:0 0 13px;color:var(--navy)}label{display:block;font-weight:700;font-size:13px;margin:12px 0 6px}
+input,select{width:100%;min-height:44px;border:1px solid #cbd5e1;border-radius:9px;padding:10px;font-size:16px;background:#fff;color:#111827}
+button{border:0;border-radius:9px;padding:12px 15px;font-weight:800;font-size:14px;cursor:pointer}
+button:disabled{opacity:.55;cursor:not-allowed}.primary{background:var(--navy);color:#fff}.green{background:var(--green);color:#fff}.light{background:#e2e8f0;color:#0f172a}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:130px}.statusline{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pill{display:inline-block;padding:6px 10px;border-radius:20px;font-size:12px;font-weight:800;background:#e2e8f0}.online{background:#dcfce7;color:#166534}.offline{background:#ffedd5;color:#9a3412}
+.notice{padding:11px;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:13px;line-height:1.5;margin-top:10px;white-space:pre-wrap}.notice.error{background:#fee2e2;color:#991b1b}.notice.success{background:#dcfce7;color:#166534}
+.hidden{display:none!important}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:12px 0}.stat{padding:10px 5px;border-radius:9px;background:#f1f5f9;text-align:center}.stat b{display:block;font-size:20px}.stat span{font-size:11px;color:var(--muted)}
+.student{border:1px solid #e2e8f0;border-radius:10px;padding:11px;margin:8px 0}.studenttop{display:flex;justify-content:space-between;gap:8px}.studentname{font-weight:800}.sub{font-size:12px;color:var(--muted);margin-top:3px}.choices{display:flex;gap:6px;margin-top:10px}.choices button{flex:1;padding:9px 4px;font-size:12px;background:#e2e8f0;color:#334155}.choices .sel-present{background:#dcfce7;color:#166534;outline:2px solid #16a34a}.choices .sel-absent{background:#fee2e2;color:#991b1b;outline:2px solid #dc2626}.choices .sel-leave{background:#fef3c7;color:#92400e;outline:2px solid #d97706}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{flex:1;min-width:130px}.small{font-size:12px;color:var(--muted);line-height:1.5}
+@media(max-width:480px){.stats{grid-template-columns:repeat(2,1fr)}header h1{font-size:16px}.card{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+<h1>GOVT. HIGHER SECONDARY SCHOOL NASEER KILLI, MARDAN</h1>
+<p>OFFLINE STUDENT E-ATTENDANCE SYSTEM</p>
+</header>
+<main>
+<div class="card statusline">
+  <div><b>Connection:</b> <span id="connection" class="pill">Checking...</span><div class="small" id="syncInfo">Checking pending attendance...</div></div>
+  <button class="light" id="installBtn" hidden>INSTALL APP</button>
+</div>
+
+<section class="card" id="loginCard">
+<h2>Teacher Login</h2>
+<label for="username">Username</label><input id="username" autocomplete="username" value="teacher">
+<label for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter Teacher password">
+<div class="actions" style="margin-top:12px"><button class="primary" id="loginBtn">LOGIN ONLINE</button></div>
+<div class="small" style="margin-top:9px">First login and student-data download require internet. Your Google password is not saved by this app.</div>
+</section>
+
+<section class="card hidden" id="pinSetupCard">
+<h2>Set Offline PIN</h2>
+<p class="small">Create a separate 6 to 8 digit PIN to unlock this app offline. Do not use your Google password.</p>
+<label for="newPin">New Offline PIN</label><input id="newPin" inputmode="numeric" maxlength="8" type="password">
+<label for="confirmPin">Confirm Offline PIN</label><input id="confirmPin" inputmode="numeric" maxlength="8" type="password">
+<button class="primary" id="savePinBtn" style="width:100%;margin-top:12px">SAVE OFFLINE PIN</button>
+</section>
+
+<section class="card hidden" id="unlockCard">
+<h2>Offline Unlock</h2><p class="small">Internet is unavailable. Enter your previously created Offline PIN.</p>
+<label for="offlinePin">Offline PIN</label><input id="offlinePin" type="password" inputmode="numeric" maxlength="8">
+<button class="primary" id="unlockBtn" style="width:100%;margin-top:12px">UNLOCK</button>
+<button class="light" id="backLoginBtn" style="width:100%;margin-top:8px">ONLINE LOGIN</button>
+</section>
+
+<section class="card hidden" id="appCard">
+<div class="statusline"><h2 style="margin:0">Teacher Attendance</h2><button class="light" id="logoutBtn">LOCK / LOGOUT</button></div>
+<div class="row">
+  <div><label for="classSelect">Select Class</label><select id="classSelect"><option value="">Select Class</option></select></div>
+  <div><label for="attendanceDate">Attendance Date</label><input id="attendanceDate" type="date"></div>
+</div>
+<div class="actions" style="margin-top:12px">
+  <button class="primary" id="loadBtn">LOAD SAVED STUDENTS</button>
+  <button class="light" id="refreshBtn">DOWNLOAD / REFRESH ONLINE</button>
+</div>
+<div id="stats" class="stats hidden">
+  <div class="stat"><b id="totalCount">0</b><span>TOTAL</span></div>
+  <div class="stat"><b id="presentCount">0</b><span>PRESENT</span></div>
+  <div class="stat"><b id="absentCount">0</b><span>ABSENT</span></div>
+  <div class="stat"><b id="leaveCount">0</b><span>C/LEAVE</span></div>
+</div>
+<div id="bulkActions" class="actions hidden">
+  <button class="light" id="allPresentBtn">ALL PRESENT</button>
+  <button class="light" id="allAbsentBtn">ALL ABSENT</button>
+  <button class="light" id="allLeaveBtn">ALL C/LEAVE</button>
+</div>
+<div id="studentList"></div>
+<div class="actions hidden" id="saveActions" style="margin-top:14px">
+  <button class="green" id="saveBtn">SAVE ATTENDANCE</button>
+  <button class="primary" id="syncBtn">SYNC NOW</button>
+</div>
+<div id="appNotice" class="notice hidden"></div>
+</section>
+</main>
+<iframe name="ghssApiFrame" id="ghssApiFrame" title="Apps Script API response" style="display:none"></iframe>
+<script src="./api-bridge.js"></script>
+<script>
+"use strict";
+const API_URL = "https://script.google.com/macros/s/AKfycbw3s-QLlQ72C1dNOqghvE_rlRlS3fGh4Q4wl4fvYzhyF7mdGsK_PgJa7Zt6ApH6o1Suog/exec";
+const DB_NAME = "ghss_offline_attendance_v1";
+let db = null, session = null, students = [], attendanceLocked = false, syncing = false, installPrompt = null;
+const $ = id => document.getElementById(id);
+
+function todayPK() {
+  const parts = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const data = {}; parts.forEach(p => data[p.type] = p.value);
+  return data.year + "-" + data.month + "-" + data.day;
+}
+function notice(message, type) {
+  const box = $("appNotice"); box.textContent = message; box.className = "notice " + (type || "");
+}
+function hideNotice() { $("appNotice").className = "notice hidden"; }
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const d = request.result;
+      if (!d.objectStoreNames.contains("meta")) d.createObjectStore("meta");
+      if (!d.objectStoreNames.contains("rosters")) d.createObjectStore("rosters");
+      if (!d.objectStoreNames.contains("queue")) d.createObjectStore("queue", {keyPath:"id"});
+    };
+    request.onsuccess = () => { db = request.result; resolve(db); };
+    request.onerror = () => reject(request.error);
+  });
+}
+function objectStore(name, mode) { return db.transaction(name, mode || "readonly").objectStore(name); }
+function getValue(name, key) {
+  return new Promise((resolve, reject) => {
+    const r = objectStore(name).get(key); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
+  });
+}
+function putValue(name, value, key) {
+  return new Promise((resolve, reject) => {
+    const s = objectStore(name, "readwrite"); const r = key === undefined ? s.put(value) : s.put(value, key);
+    r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
+  });
+}
+function deleteValue(name, key) {
+  return new Promise((resolve, reject) => {
+    const r = objectStore(name, "readwrite").delete(key); r.onsuccess = () => resolve(); r.onerror = () => reject(r.error);
+  });
+}
+function getAll(name) {
+  return new Promise((resolve, reject) => {
+    const r = objectStore(name).getAll(); r.onsuccess = () => resolve(r.result || []); r.onerror = () => reject(r.error);
+  });
+}
+function bytes(length) { const a = new Uint8Array(length); crypto.getRandomValues(a); return a; }
+function toBase64(value) { return btoa(String.fromCharCode(...new Uint8Array(value))); }
+function fromBase64(value) { return Uint8Array.from(atob(value), c => c.charCodeAt(0)); }
+
+async function derivePinKey(pin, salt) {
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:180000,hash:"SHA-256"}, material, {name:"AES-GCM",length:256}, false, ["encrypt","decrypt"]);
+}
+async function saveEncryptedSession(token, pin) {
+  const salt = bytes(16), iv = bytes(12), key = await derivePinKey(pin, salt);
+  const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv}, key, new TextEncoder().encode(token));
+  await putValue("meta", {salt:toBase64(salt),iv:toBase64(iv),cipher:toBase64(cipher)}, "encryptedSession");
+}
+async function readEncryptedSession(pin) {
+  const saved = await getValue("meta", "encryptedSession");
+  if (!saved) throw new Error("No offline PIN has been set.");
+  const key = await derivePinKey(pin, fromBase64(saved.salt));
+  const clear = await crypto.subtle.decrypt({name:"AES-GCM",iv:fromBase64(saved.iv)}, key, fromBase64(saved.cipher));
+  return new TextDecoder().decode(clear);
+}
+async function api(method, args) { return window.GHSSApi.request(API_URL, method, args); }
+
+function updateConnection() {
+  const online = navigator.onLine;
+  $("connection").textContent = online ? "ONLINE" : "OFFLINE";
+  $("connection").className = "pill " + (online ? "online" : "offline");
+}
+async function updateQueueCount() {
+  const queue = await getAll("queue");
+  $("syncInfo").textContent = queue.length + " pending attendance batch(es)";
+  $("syncBtn").textContent = "SYNC NOW" + (queue.length ? " (" + queue.length + ")" : "");
+}
+async function refreshStatus() { updateConnection(); await updateQueueCount(); }
+
+async function onlineLogin() {
+  if (!navigator.onLine) { alert("Internet is required for first login."); return; }
+  const username = $("username").value.trim(), password = $("password").value;
+  if (!username || !password) { alert("Enter username and password."); return; }
+  $("loginBtn").disabled = true; $("loginBtn").textContent = "PLEASE WAIT...";
+  try {
+    const result = await api("login", [username, password]);
+    if (!result || !result.token) throw new Error("Login response did not contain a session token.");
+    session = {token:result.token,user:result.user || {username,role:"TEACHER"}};
+    await putValue("meta", session.user, "user");
+    $("password").value = "";
+    const saved = await getValue("meta", "encryptedSession");
+    if (!saved) {
+      $("loginCard").classList.add("hidden"); $("pinSetupCard").classList.remove("hidden");
+    } else {
+      const pin = prompt("Enter your existing Offline PIN to refresh the encrypted login session.");
+      if (!pin) throw new Error("Offline PIN is required to refresh the saved session.");
+      await saveEncryptedSession(result.token, pin);
+      await enterApp();
+    }
+  } catch (error) { alert("Login failed: " + error.message); }
+  finally { $("loginBtn").disabled = false; $("loginBtn").textContent = "LOGIN ONLINE"; }
+}
+async function createOfflinePin() {
+  const pin = $("newPin").value, confirm = $("confirmPin").value;
+  if (!/^\\d{6,8}$/.test(pin)) { alert("PIN must be 6 to 8 digits."); return; }
+  if (pin !== confirm) { alert("PINs do not match."); return; }
+  try {
+    await saveEncryptedSession(session.token, pin);
+    $("newPin").value = ""; $("confirmPin").value = "";
+    $("pinSetupCard").classList.add("hidden");
+    await enterApp();
+  } catch (error) { alert(error.message); }
+}
+async function unlockOffline() {
+  try {
+    const token = await readEncryptedSession($("offlinePin").value);
+    session = {token, user:await getValue("meta","user") || {username:"teacher",role:"TEACHER"}};
+    $("offlinePin").value = "";
+    $("unlockCard").classList.add("hidden");
+    await enterApp();
+  } catch (error) { alert("PIN is incorrect or the saved session cannot be opened."); }
+}
+async function enterApp() {
+  $("loginCard").classList.add("hidden"); $("pinSetupCard").classList.add("hidden"); $("unlockCard").classList.add("hidden");
+  $("appCard").classList.remove("hidden"); $("attendanceDate").value = todayPK(); hideNotice();
+  try {
+    let classes;
+    if (navigator.onLine) {
+      classes = await api("getClasses", [session.token]);
+      await putValue("meta", classes, "classes");
+    } else classes = await getValue("meta", "classes") || [];
+    fillClasses(classes);
+  } catch (error) {
+    fillClasses(await getValue("meta","classes") || []);
+    notice("Could not refresh classes: " + error.message + "\\nUsing saved classes.", "error");
+  }
+  await updateQueueCount();
+  if (navigator.onLine) syncQueue();
+}
+function fillClasses(classes) {
+  const select = $("classSelect"), previous = select.value;
+  select.innerHTML = '<option value="">Select Class</option>';
+  (classes || []).forEach(className => {
+    const option = document.createElement("option"); option.value = className; option.textContent = className; select.appendChild(option);
+  });
+  if ((classes || []).includes(previous)) select.value = previous;
+}
+function rosterKey(className, date) { return className + "|" + date; }
+
+async function loadStudents(onlineRefresh) {
+  const className = $("classSelect").value, date = $("attendanceDate").value;
+  if (!className || !date) { alert("Select class and date."); return; }
+  hideNotice(); $("loadBtn").disabled = true;
+  try {
+    let roster;
+    if (onlineRefresh) {
+      if (!navigator.onLine) throw new Error("Connect to the internet to download or refresh the student list.");
+      roster = await api("getStudents", [session.token, className, date]);
+      await putValue("rosters", {className,date,students:roster}, rosterKey(className,date));
+    } else {
+      roster = await getValue("rosters", rosterKey(className,date));
+      if (!roster) {
+        if (!navigator.onLine) throw new Error("This class/date has not been downloaded. Connect to the internet and tap DOWNLOAD / REFRESH ONLINE.");
+        const fresh = await api("getStudents", [session.token, className, date]);
+        roster = {className,date,students:fresh};
+        await putValue("rosters", roster, rosterKey(className,date));
+      }
+      roster = roster.students;
+    }
+    students = (roster || []).map(student => ({...student,status:student.status || "Present"}));
+    attendanceLocked = students.length > 0 && students.every(student => student.attendanceLocked === true);
+    renderStudents();
+    $("stats").classList.remove("hidden"); $("bulkActions").classList.remove("hidden"); $("saveActions").classList.remove("hidden");
+    if (attendanceLocked) notice("This class/date is already saved on the server and is locked.", "error");
+  } catch (error) { notice(error.message, "error"); }
+  finally { $("loadBtn").disabled = false; }
+}
+function renderStudents() {
+  const host = $("studentList"); host.innerHTML = "";
+  students.forEach((student,index) => {
+    const card = document.createElement("div"); card.className = "student";
+    const top = document.createElement("div"); top.className = "studenttop";
+    const info = document.createElement("div");
+    const name = document.createElement("div"); name.className = "studentname";
+    name.textContent = (student.roll || "") + " — " + (student.name || "");
+    const father = document.createElement("div"); father.className = "sub"; father.textContent = "Father: " + (student.father || "");
+    info.append(name,father); top.append(info); card.append(top);
+    const choices = document.createElement("div"); choices.className = "choices";
+    [["Present","P","sel-present"],["Absent","A","sel-absent"],["C/Leave","L","sel-leave"]].forEach(([value,label,selectedClass]) => {
+      const button = document.createElement("button"); button.textContent = label;
+      if (student.status === value) button.classList.add(selectedClass);
+      button.disabled = attendanceLocked;
+      button.addEventListener("click", () => { students[index].status = value; renderStudents(); });
+      choices.append(button);
+    });
+    card.append(choices); host.append(card);
+  });
+  updateStats();
+}
+function updateStats() {
+  const counts = {"Present":0,"Absent":0,"C/Leave":0};
+  students.forEach(student => counts[student.status] = (counts[student.status] || 0) + 1);
+  $("totalCount").textContent = students.length;
+  $("presentCount").textContent = counts.Present;
+  $("absentCount").textContent = counts.Absent;
+  $("leaveCount").textContent = counts["C/Leave"];
+}
+function setAll(status) {
+  if (attendanceLocked) return;
+  students.forEach(student => student.status = status); renderStudents();
+}
+
+async function saveAttendance() {
+  if (attendanceLocked) return notice("This attendance is locked and cannot be submitted again.", "error");
+  if (!students.length) return alert("Load students first.");
+  const className = $("classSelect").value, date = $("attendanceDate").value;
+  const batch = {
+    id: "ghss-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)),
+    className, date,
+    records: students.map(student => ({
+      roll:student.roll, name:student.name, father:student.father, mobile:student.mobile, status:student.status
+    }))
+  };
+  try {
+    await putValue("queue", batch);
+    attendanceLocked = true; renderStudents(); await updateQueueCount();
+    notice("Attendance is safely queued on this device. It will sync when internet returns. Do not clear browser data until sync is complete.", "success");
+    if (navigator.onLine) await syncQueue();
+  } catch (error) { notice("Could not save attendance locally: " + error.message, "error"); }
+}
+
+async function syncQueue() {
+  if (syncing || !navigator.onLine || !session) return;
+  syncing = true;
+  try {
+    const queue = (await getAll("queue")).sort((a,b) => String(a.date).localeCompare(String(b.date)));
+    for (const batch of queue) {
+      try {
+        await api("syncOfflineAttendance", [session.token, batch]);
+        await deleteValue("queue", batch.id);
+        notice("Attendance synced: " + batch.className + " — " + batch.date, "success");
+      } catch (error) {
+        const message = String(error.message || error);
+        if (/session|expired|login|token/i.test(message)) {
+          notice("Server session expired. Pending attendance is still stored on this device. Login online again, then press SYNC NOW.", "error");
+        } else notice("Sync stopped. Pending batch retained on this device: " + message, "error");
+        return;
+      }
+    }
+  } finally {
+    syncing = false; await updateQueueCount();
+  }
+}
+async function refreshOnlineRoster() {
+  if (!navigator.onLine) return notice("Internet is required to download the student list.", "error");
+  if (!session) return notice("Login online first.", "error");
+  await loadStudents(true);
+}
+async function lockApp() {
+  session = null; $("appCard").classList.add("hidden"); $("password").value = ""; $("offlinePin").value = "";
+  if (navigator.onLine) $("loginCard").classList.remove("hidden");
+  else $("unlockCard").classList.remove("hidden");
+}
+
+$("loginBtn").addEventListener("click", onlineLogin);
+$("savePinBtn").addEventListener("click", createOfflinePin);
+$("unlockBtn").addEventListener("click", unlockOffline);
+$("backLoginBtn").addEventListener("click", () => { $("unlockCard").classList.add("hidden"); $("loginCard").classList.remove("hidden"); });
+$("loadBtn").addEventListener("click", () => loadStudents(false));
+$("refreshBtn").addEventListener("click", refreshOnlineRoster);
+$("saveBtn").addEventListener("click", saveAttendance);
+$("syncBtn").addEventListener("click", syncQueue);
+$("logoutBtn").addEventListener("click", lockApp);
+$("allPresentBtn").addEventListener("click", () => setAll("Present"));
+$("allAbsentBtn").addEventListener("click", () => setAll("Absent"));
+$("allLeaveBtn").addEventListener("click", () => setAll("C/Leave"));
+$("classSelect").addEventListener("change", () => {
+  students = []; $("studentList").innerHTML = "";
+  $("stats").classList.add("hidden"); $("bulkActions").classList.add("hidden"); $("saveActions").classList.add("hidden"); hideNotice();
+});
+window.addEventListener("online", async () => { updateConnection(); await updateQueueCount(); if (session) syncQueue(); });
+window.addEventListener("offline", () => updateConnection());
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault(); installPrompt = event; $("installBtn").hidden = false;
+});
+$("installBtn").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; $("installBtn").hidden = true;
+});
+
+(async function init() {
+  try {
+    await openDB();
+    $("attendanceDate").value = todayPK();
+    updateConnection(); await updateQueueCount();
+    if ("serviceWorker" in navigator) await navigator.serviceWorker.register("./service-worker.js");
+    const saved = await getValue("meta","encryptedSession");
+    if (!navigator.onLine && saved) {
+      $("loginCard").classList.add("hidden"); $("unlockCard").classList.remove("hidden");
+    } else {
+      $("loginCard").classList.remove("hidden");
+      if (!navigator.onLine) notice("First use requires internet. Login online and download class student lists before going offline.", "error");
+    }
+  } catch (error) { alert("App initialization error: " + error.message); }
+})();
+</script>
+</body>
+</html>
