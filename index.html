@@ -1,1086 +1,2809 @@
-const CONFIG = {
-  SCHOOL: "GOVT. HIGHER SECONDARY SCHOOL NASEER KILLI, MARDAN",
-  PHONE: "03348435318",
-  TIMEZONE: "Asia/Karachi",
-  SESSION_SECONDS: 21600,
-  SESSION_YEAR: "2026-27",
-  SESSION_START: "2026-06-01",
-  SESSION_END: "2027-05-31",
-  SHEETS: {
-    STUDENTS: "Students",
-    ATTENDANCE: "Attendance",
-    ABSENT: "Absent Students",
-    SUMMARY: "Class Summary",
-    LOGIN: "Login Settings",
-    FINE_PAYMENTS: "Fine Payments",
-    OFFLINE_LOG: "Offline Sync Log",
-    SESSION_REPORT: "Session Attendance Report"
-  }
-};
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
 
-// ---------------- WEB APP ----------------
-function doGet() {
-  return HtmlService.createHtmlOutputFromFile("Index")
-    .setTitle("GHSS Naseer Killi | Attendance System")
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-}
+  <style>
+    :root {
+      --navy:#102b4e;
+      --blue:#1769aa;
+      --gold:#e8b64c;
+      --light:#f3f6fb;
+      --text:#26364b;
+      --muted:#718096;
+      --green:#15966b;
+      --red:#d94c5c;
+      --orange:#e39a2d;
+      --white:#fff;
+      --shadow:0 12px 35px rgba(16,43,78,.10);
+    }
 
-// ---------------- INITIAL SETUP ----------------
-function setupAttendanceSystem() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss) throw new Error("اس Apps Script کو اپنی Google Sheet کے ساتھ کھولیں۔");
+    * { box-sizing:border-box; }
 
-  createSheet_(ss, CONFIG.SHEETS.STUDENTS,
-    ["Roll No", "Student Name", "Father Name", "Class", "Parent Mobile"]);
-  createSheet_(ss, CONFIG.SHEETS.ATTENDANCE,
-    ["Date", "Class", "Roll No", "Student Name", "Father Name", "Parent Mobile", "Status", "Marked By", "Timestamp", "Submitted By Gmail"]);
-  createSheet_(ss, CONFIG.SHEETS.ABSENT,
-    ["Date", "Class", "Roll No", "Student Name", "Father Name", "Parent Mobile", "Status", "Marked By", "Timestamp", "Submitted By Gmail"]);
-  ensureGmailColumn_(ss.getSheetByName(CONFIG.SHEETS.ATTENDANCE));
-  ensureGmailColumn_(ss.getSheetByName(CONFIG.SHEETS.ABSENT));
-  createSheet_(ss, CONFIG.SHEETS.SUMMARY,
-    ["Date", "Class", "Total", "Present", "Absent", "C/Leave"]);
-  createSheet_(ss, CONFIG.SHEETS.FINE_PAYMENTS,
-    ["Payment Date", "Month", "Class", "Roll No", "Student Name", "Amount Paid", "Received By", "Timestamp"]);
-  createSheet_(ss, CONFIG.SHEETS.OFFLINE_LOG,
-    ["Batch ID", "Synced At", "Class", "Attendance Date", "Result"]);
-  createSheet_(ss, CONFIG.SHEETS.SESSION_REPORT,
-    ["Session", "Class", "Roll No", "Student Name", "Father Name", "Present Days", "Absent Days", "C/Leave Days", "Marked School Days", "Attendance %", "Generated At"]);
-  createSheet_(ss, "Struck Off Students", ["Class", "Roll No", "Student Name", "Father Name", "Parent Mobile", "Struck Off Date", "Reason", "Status", "Re-Added Date", "Updated By"]);
-  const login = createSheet_(ss, CONFIG.SHEETS.LOGIN,
-    ["Username", "Role", "Salt", "Password Hash"]);
+    body {
+      margin:0;
+      background:var(--light);
+      color:var(--text);
+      font-family:Inter,Arial,sans-serif;
+    }
 
-  const users = login.getLastRow() > 1
-    ? login.getRange(2, 1, login.getLastRow() - 1, 1).getDisplayValues().flat().map(x => String(x).toLowerCase())
-    : [];
-  if (!users.includes("teacher")) addLogin_("teacher", "TEACHER", "12345");
-  if (!users.includes("principal")) addLogin_("principal", "PRINCIPAL", "12345");
+    button,input,select { font:inherit; }
 
-  SpreadsheetApp.flush();
-  return "Setup completed. تمام شیٹس تیار ہیں۔";
-}
+    .topbar {
+      background:linear-gradient(120deg,#102b4e,#174f80);
+      color:white;
+      padding:25px 16px 30px;
+      text-align:center;
+      border-bottom:5px solid var(--gold);
+    }
 
-function ensureGmailColumn_(sh) {
-  if (!sh) return;
-  const lastCol = Math.max(1, sh.getLastColumn());
-  const headers = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0];
-  const existing = headers.findIndex(h => normalize_(h) === "submittedbygmail");
-  if (existing >= 0) return;
-  const targetCol = lastCol + 1;
-  sh.getRange(1, targetCol).setValue("Submitted By Gmail")
-    .setFontWeight("bold").setBackground("#17365D").setFontColor("#FFFFFF");
-}
+    .school-title {
+      font-family:"Playfair Display",Georgia,serif;
+      font-size:clamp(19px,4vw,29px);
+      font-weight:700;
+      letter-spacing:.5px;
+      line-height:1.35;
+    }
 
-function createSheet_(ss, name, headers) {
-  let sh = ss.getSheetByName(name);
-  if (!sh) sh = ss.insertSheet(name);
-  if (sh.getLastRow() === 0) sh.appendRow(headers);
-  else {
-    const first = sh.getRange(1, 1, 1, Math.max(headers.length, sh.getLastColumn())).getDisplayValues()[0];
-    if (first.every(v => !v)) sh.getRange(1, 1, 1, headers.length).setValues([headers]);
-  }
-  sh.setFrozenRows(1);
-  sh.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#17365D").setFontColor("#FFFFFF");
-  return sh;
-}
+    .school-subtitle {
+      font-size:12px;
+      letter-spacing:3px;
+      color:#f3d58f;
+      margin-top:7px;
+    }
 
-// ---------------- LOGIN / PASSWORD ----------------
-function addLogin_(username, role, password) {
-  const sh = getSheet_(CONFIG.SHEETS.LOGIN);
-  const salt = Utilities.getUuid();
-  sh.appendRow([username, role, salt, hashPassword_(salt, password)]);
-}
+    .app-title {
+      font-size:12px;
+      margin-top:13px;
+      color:#dbe8f7;
+      letter-spacing:2px;
+    }
 
-function hashPassword_(salt, password) {
-  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + String(password), Utilities.Charset.UTF_8);
-  return bytes.map(b => ("0" + ((b + 256) % 256).toString(16)).slice(-2)).join("");
-}
+    .container {
+      width:min(1150px,94%);
+      margin:25px auto;
+    }
 
-function login(username, password) {
-  setupIfLoginMissing_();
-  username = String(username || "").trim().toLowerCase();
-  password = String(password || "");
-  if (!username || !password) throw new Error("Username اور Password درج کریں۔");
+    .card {
+      background:white;
+      border-radius:18px;
+      box-shadow:var(--shadow);
+      padding:22px;
+      margin-bottom:20px;
+      border:1px solid #e9eef5;
+    }
 
-  const data = getSheet_(CONFIG.SHEETS.LOGIN).getDataRange().getDisplayValues();
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]).trim().toLowerCase() !== username) continue;
-    if (hashPassword_(data[i][2], password) !== data[i][3]) throw new Error("غلط Username یا Password۔");
+    .login-card {
+      max-width:560px;
+      margin:35px auto;
+      padding:38px 32px;
+      background:linear-gradient(145deg,#102b4e,#123f6a);
+      color:#fff;
+      border:0;
+      border-radius:26px;
+      box-shadow:0 18px 45px rgba(16,43,78,.22);
+    }
+    #loginPage h2 { color:#fff; font-size:29px; }
+    #loginPage .login-intro { color:#dbe8f7; font-size:16px; margin:12px 0 22px; }
+    .role-buttons { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:22px 0 20px; }
+    .role-btn {
+      min-height:62px; border:2px solid rgba(255,255,255,.35); border-radius:14px;
+      background:rgba(255,255,255,.10); color:#fff; font-size:17px; font-weight:800;
+      cursor:pointer; transition:.18s;
+    }
+    .role-btn.active { background:#f5c653; color:#102b4e; border-color:#f5c653; box-shadow:0 5px 0 #bd8d25; }
+    #loginPage label { color:#f3d58f; font-size:14px; }
+    #loginPage input { min-height:60px; padding:16px 18px; font-size:18px; border-radius:14px; }
+    #loginPage #loginBtn { min-height:62px; margin-top:10px; border-radius:14px; background:#f5c653; color:#102b4e; font-size:18px; font-weight:900; box-shadow:0 5px 0 #bd8d25; }
+    #loginPage #loginBtn:hover { filter:brightness(1.04); }
+    #loginPage > p:last-of-type { color:#dbe8f7 !important; }
 
-    const token = Utilities.getUuid();
-    const user = {username: data[i][0], role: String(data[i][1]).toUpperCase()};
-    CacheService.getScriptCache().put("SESSION_" + token, JSON.stringify(user), CONFIG.SESSION_SECONDS);
-    return {token, user};
-  }
-  throw new Error("غلط Username یا Password۔");
-}
+    h2,h3 { margin-top:0; color:var(--navy); }
+    h2 { font-size:21px; }
+    h3 { font-size:17px; }
 
-function setupIfLoginMissing_() {
-  const cache = CacheService.getScriptCache();
-  if (cache.get("LOGIN_SETUP_READY")) return;
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss) throw new Error("Google Sheet کے ساتھ Apps Script کھولیں۔");
-  let sh = ss.getSheetByName(CONFIG.SHEETS.LOGIN);
-  if (!sh) sh = createSheet_(ss, CONFIG.SHEETS.LOGIN, ["Username", "Role", "Salt", "Password Hash"]);
-  if (sh.getLastRow() < 1) sh.appendRow(["Username", "Role", "Salt", "Password Hash"]);
-  const users = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues().flat().map(x => String(x).toLowerCase()) : [];
-  if (!users.includes("teacher")) addLogin_("teacher", "TEACHER", "12345");
-  if (!users.includes("principal")) addLogin_("principal", "PRINCIPAL", "12345");
-  cache.put("LOGIN_SETUP_READY", "1", 21600);
-}
+    .field { margin:15px 0; }
+    .username-field { position:relative; }
+    .username-options {
+      position:absolute;
+      z-index:50;
+      top:100%;
+      left:0;
+      right:0;
+      background:#fff;
+      border:1px solid #dce4ef;
+      border-radius:10px;
+      box-shadow:0 8px 22px rgba(20,45,75,.16);
+      overflow:hidden;
+      margin-top:4px;
+    }
+    .username-options button {
+      display:block;
+      width:100%;
+      border:0;
+      background:#fff;
+      color:#17365d;
+      text-align:left;
+      padding:13px 14px;
+      font-weight:700;
+      cursor:pointer;
+    }
+    .username-options button:hover { background:#edf5fc; }
 
-function getSession_(token) {
-  if (!token) throw new Error("آپ کا سیشن ختم ہو گیا ہے۔ دوبارہ لاگ اِن کریں۔");
-  const value = CacheService.getScriptCache().get("SESSION_" + token);
-  if (!value) throw new Error("Session expired. دوبارہ لاگ اِن کریں۔");
-  return JSON.parse(value);
-}
 
-function logout(token) {
-  if (token) CacheService.getScriptCache().remove("SESSION_" + token);
-  return true;
-}
+    label {
+      display:block;
+      font-size:12px;
+      font-weight:700;
+      margin-bottom:7px;
+      color:#52647a;
+    }
 
-function changePassword(token, oldPassword, newPassword) {
-  const user = getSession_(token);
-  if (String(newPassword || "").length < 5) throw new Error("نیا Password کم از کم 5 حروف یا اعداد کا ہونا چاہیے۔");
-  const sh = getSheet_(CONFIG.SHEETS.LOGIN);
-  const data = sh.getDataRange().getDisplayValues();
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toLowerCase() !== user.username.toLowerCase()) continue;
-    if (hashPassword_(data[i][2], oldPassword) !== data[i][3]) throw new Error("پرانا Password درست نہیں ہے۔");
-    const salt = Utilities.getUuid();
-    sh.getRange(i + 1, 3, 1, 2).setValues([[salt, hashPassword_(salt, newPassword)]]);
-    return "Password کامیابی سے تبدیل ہوگیا۔";
-  }
-  throw new Error("User نہیں ملا۔");
-}
+    input,select {
+      width:100%;
+      border:1px solid #dce4ef;
+      border-radius:10px;
+      padding:12px 13px;
+      background:#fff;
+      outline:none;
+      color:var(--text);
+    }
 
-// ---------------- SHEET HELPERS ----------------
-function getSheet_(name) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss) throw new Error("Active Google Spreadsheet نہیں ملی۔");
-  let sh = ss.getSheetByName(name);
-  if (!sh && name === CONFIG.SHEETS.LOGIN) sh = createSheet_(ss, name, ["Username", "Role", "Salt", "Password Hash"]);
-  if (!sh) throw new Error('Sheet "' + name + '" نہیں ملی۔');
-  return sh;
-}
+    input:focus,select:focus {
+      border-color:var(--blue);
+      box-shadow:0 0 0 3px rgba(23,105,170,.10);
+    }
 
-function normalize_(s) {
-  return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-}
+    .btn {
+      border:0;
+      border-radius:10px;
+      padding:11px 17px;
+      color:white;
+      background:var(--blue);
+      font-weight:700;
+      cursor:pointer;
+      transition:.2s;
+    }
 
-function getStudentColumns_(sh) {
-  const lastCol = sh.getLastColumn();
-  if (!lastCol) throw new Error("Students شیٹ میں کالم موجود نہیں۔");
-  const headers = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0];
-  const find = aliases => {
-    for (let i = 0; i < headers.length; i++) if (aliases.includes(normalize_(headers[i]))) return i;
-    return -1;
-  };
-  const cols = {
-    roll: find(["rollno", "rollnumber", "classrollno", "srno", "serialno"]),
-    name: find(["studentname", "name", "student"]),
-    father: find(["fathername", "father"]),
-    className: find(["class", "classname", "classsection", "classandsection"]),
-    mobile: find(["parentmobile", "parentnumber", "mobileno", "mobile", "contact"])
-  };
-  const missing = [];
-  if (cols.roll < 0) missing.push("Roll No");
-  if (cols.name < 0) missing.push("Student Name");
-  if (cols.father < 0) missing.push("Father Name");
-  if (cols.className < 0) missing.push("Class");
-  if (missing.length) throw new Error("Students شیٹ میں یہ کالم موجود نہیں: " + missing.join(", "));
-  return cols;
-}
+    .btn:hover { filter:brightness(.93); transform:translateY(-1px); }
+    .btn:disabled { opacity:.55; cursor:not-allowed; transform:none; }
+    .btn-block { width:100%; }
+    .btn-gold { background:#b98119; }
+    .btn-green { background:var(--green); }
+    .btn-red { background:var(--red); }
+    .btn-dark { background:var(--navy); }
+    .btn-small { padding:7px 10px; font-size:11px; }
 
-function getStudentsData_() {
-  const sh = getSheet_(CONFIG.SHEETS.STUDENTS);
-  if (sh.getLastRow() < 2) return [];
-  const cols = getStudentColumns_(sh);
-  const values = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getDisplayValues();
-  return values.filter(r => r[cols.name] && r[cols.className]).map(r => ({
-    roll: String(r[cols.roll]).trim(),
-    name: String(r[cols.name]).trim(),
-    father: String(r[cols.father] || "").trim(),
-    className: String(r[cols.className]).trim(),
-    mobile: cols.mobile >= 0 ? String(r[cols.mobile] || "").trim() : ""
-  }));
-}
+    .toolbar {
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      flex-wrap:wrap;
+      gap:12px;
+      margin-bottom:18px;
+    }
 
-function today_() {
-  return Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "yyyy-MM-dd");
-}
+    .user-chip {
+      background:#e8f1fb;
+      color:var(--navy);
+      padding:8px 13px;
+      border-radius:30px;
+      font-size:12px;
+      font-weight:700;
+    }
 
-// ---------------- STRUCK OFF / RE-ADD STUDENTS ----------------
-function getStruckOffSheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  return createSheet_(ss, "Struck Off Students", ["Class", "Roll No", "Student Name", "Father Name", "Parent Mobile", "Struck Off Date", "Reason", "Status", "Re-Added Date", "Updated By"]);
-}
+    .stats {
+      display:grid;
+      grid-template-columns:repeat(4,minmax(0,1fr));
+      gap:13px;
+      margin-bottom:20px;
+    }
 
-function getStruckOffMap_() {
-  const sh = getStruckOffSheet_();
-  const map = {};
-  if (sh.getLastRow() > 1) {
-    sh.getRange(2,1,sh.getLastRow()-1,10).getDisplayValues().forEach((r,i) => {
-      const key = String(r[0]).trim().toUpperCase() + "|" + String(r[1]).trim();
-      if (key !== "|") map[key] = {row:i+2, status:String(r[7] || "STRUCK OFF").toUpperCase(), data:r};
-    });
-  }
-  return map;
-}
+    .stat {
+      border-radius:15px;
+      padding:18px;
+      background:white;
+      box-shadow:var(--shadow);
+      border-left:4px solid var(--blue);
+    }
 
-function isStudentStruckOff_(className, roll, map) {
-  const item = (map || getStruckOffMap_())[String(className).trim().toUpperCase()+"|"+String(roll).trim()];
-  return !!item && item.status === "STRUCK OFF";
-}
+    .stat.green { border-color:var(--green); }
+    .stat.red { border-color:var(--red); }
+    .stat.orange { border-color:var(--orange); }
 
-function getActiveStudentsData_() {
-  const all = getStudentsData_();
-  const struck = getStruckOffMap_();
-  return all.filter(s => !isStudentStruckOff_(s.className,s.roll,struck));
-}
+    .stat-label { color:var(--muted); font-size:11px; font-weight:700; }
+    .stat-number { font-size:27px; font-weight:800; margin-top:7px; color:var(--navy); }
 
-// A school day means a date on which the teacher saved attendance for that class.
-// C/Leave and Present both break the continuous Absent streak.
-function updateAutomaticStruckOffs_(className) {
-  className = String(className || "").trim();
-  if (!className) return;
-  const students = getStudentsData_().filter(s => s.className.toUpperCase() === className.toUpperCase());
-  if (!students.length) return;
-  const attendance = getSheet_(CONFIG.SHEETS.ATTENDANCE);
-  const last = attendance.getLastRow();
-  if (last < 2) return;
 
-  // One read, then retain only the six latest saved school dates for this class.
-  const rows = attendance.getRange(2,1,last-1,7).getValues();
-  const classRows = [];
-  const dateSet = Object.create(null);
-  for (let i=0; i<rows.length; i++) {
-    const r = rows[i];
-    if (String(r[1] || "").trim().toUpperCase() !== className.toUpperCase()) continue;
-    const day = fineDateKey_(r[0]);
-    if (!day) continue;
-    dateSet[day] = true;
-    classRows.push({day, roll:String(r[2] || "").trim(), status:String(r[6] || "").trim()});
-  }
-  const dates = Object.keys(dateSet).sort().slice(-6);
-  if (dates.length < 6) return;
-  const latest = Object.create(null);
-  classRows.forEach(x => {
-    if (dates.indexOf(x.day) < 0 || !x.roll) return;
-    if (!latest[x.roll]) latest[x.roll] = Object.create(null);
-    latest[x.roll][x.day] = x.status;
-  });
+    .principal-click-card { cursor:pointer; transition:transform .15s, box-shadow .15s; }
+    .principal-click-card:hover, .principal-click-card:focus {
+      transform:translateY(-2px); box-shadow:0 8px 20px rgba(23,54,93,.16);
+      outline:2px solid #d7a63c; outline-offset:2px;
+    }
+    .principal-click-card.active { outline:2px solid #17365d; outline-offset:2px; }
+    #principalSummaryCard tbody tr { cursor:pointer; }
+    #principalSummaryCard tbody tr.selected-class td { background:#fff4d6; }
 
-  const struckSheet = getStruckOffSheet_();
-  const struckMap = getStruckOffMap_();
-  const newRows = [];
-  students.forEach(student => {
-    const key = student.className.toUpperCase()+"|"+student.roll;
-    if (struckMap[key]) return; // Respect manual re-add and existing struck-off record.
-    const statusByDay = latest[student.roll] || {};
-    const allAbsent = dates.every(day => statusByDay[day] === "Absent");
-    if (allAbsent) newRows.push([student.className,student.roll,student.name,student.father,student.mobile,
-      dates[5],"6 consecutive school days absent","STRUCK OFF","", "SYSTEM"]);
-  });
-  if (newRows.length) struckSheet.getRange(struckSheet.getLastRow()+1,1,newRows.length,10).setValues(newRows);
-}
+    .table-wrap { overflow-x:auto; }
 
-function getStruckOffStudents(token, className) {
-  const user = getSession_(token);
-  if (user.role !== "TEACHER") throw new Error("صرف Teacher یہ فہرست دیکھ سکتا ہے۔");
-  className = String(className || "").trim();
-  if (!className) throw new Error("Class منتخب کریں۔");
-  const sh = getStruckOffSheet_();
-  if (sh.getLastRow() < 2) return [];
-  return sh.getRange(2,1,sh.getLastRow()-1,10).getDisplayValues()
-    .filter(r => String(r[0]).trim().toUpperCase() === className.toUpperCase() && String(r[7]).toUpperCase() === "STRUCK OFF")
-    .map(r => ({className:r[0],roll:r[1],name:r[2],father:r[3],mobile:r[4],struckDate:r[5],reason:r[6]}));
-}
+    table {
+      width:100%;
+      border-collapse:collapse;
+      min-width:620px;
+    }
 
-function getPrincipalStruckOffStudents(token) {
-  const user = getSession_(token);
-  if (user.role !== "PRINCIPAL") throw new Error("صرف Principal یہ فہرست دیکھ سکتا ہے۔");
+    th {
+      background:#edf3fa;
+      color:var(--navy);
+      font-size:11px;
+      text-align:left;
+      padding:12px 10px;
+      white-space:nowrap;
+    }
 
-  // Six-day checks run immediately after attendance is saved; this view only reads the saved register.
+    td {
+      border-bottom:1px solid #edf0f5;
+      padding:11px 10px;
+      font-size:12px;
+    }
 
-  const sh = getStruckOffSheet_();
-  if (sh.getLastRow() < 2) return { total: 0, active: 0, reAdded: 0, students: [] };
-  const students = sh.getRange(2, 1, sh.getLastRow() - 1, 10).getDisplayValues()
-    .filter(r => String(r[0]).trim() && String(r[1]).trim())
-    .map(r => ({
-      className:r[0], roll:r[1], name:r[2], father:r[3], mobile:r[4],
-      struckDate:r[5], reason:r[6], status:r[7], reAddedDate:r[8], updatedBy:r[9]
-    }))
-    .sort((a,b) => a.className.localeCompare(b.className) || a.name.localeCompare(b.name));
-  return {
-    total: students.length,
-    active: students.filter(s => String(s.status).toUpperCase() === "STRUCK OFF").length,
-    reAdded: students.filter(s => String(s.status).toUpperCase() === "RE-ADDED").length,
-    students
-  };
-}
+    tr:hover td { background:#fafcff; }
 
-function reAddStudent(token, className, roll) {
-  const user = getSession_(token);
-  if (user.role !== "TEACHER") throw new Error("صرف Teacher طالب علم کو دوبارہ شامل کر سکتا ہے۔");
-  className = String(className || "").trim(); roll = String(roll || "").trim();
-  const map = getStruckOffMap_();
-  const item = map[className.toUpperCase()+"|"+roll];
-  if (!item || item.status !== "STRUCK OFF") throw new Error("یہ طالب علم Struck Off فہرست میں موجود نہیں۔");
-  const sh = getStruckOffSheet_();
-  sh.getRange(item.row,8,1,3).setValues([["RE-ADDED",today_(),user.username]]);
-  CacheService.getScriptCache().remove("GHSS_CLASS_LIST_V1");
-  return {message:"طالب علم دوبارہ Active کر دیا گیا ہے۔",className,roll};
-}
+    /* Requested: bold Class/Roll/Student/Father identity columns */
+    #teacherTable td:nth-child(-n+3),
+    #principalAbsentTable td:nth-child(-n+4) {
+      font-weight:900 !important;
+      color:#17365d;
+    }
 
-// ---------------- TEACHER / CLASS ----------------
-function getClasses(token) {
-  const user = getSession_(token);
-  if (!["TEACHER", "PRINCIPAL"].includes(user.role)) throw new Error("Access denied.");
-  const cache = CacheService.getScriptCache();
-  const cached = cache.get("GHSS_CLASS_LIST_V1");
-  if (cached) return JSON.parse(cached);
-  const classes = [...new Set(getStudentsData_().map(s => s.className))]
-    .sort((a, b) => a.localeCompare(b, undefined, {numeric:true}));
-  cache.put("GHSS_CLASS_LIST_V1", JSON.stringify(classes), 21600);
-  return classes;
-}
+    .status {
+      display:inline-block;
+      border-radius:20px;
+      padding:5px 9px;
+      font-size:10px;
+      font-weight:800;
+    }
 
-function getStudents(token, className, date) {
-  const user = getSession_(token);
-  if (!["TEACHER", "PRINCIPAL"].includes(user.role)) throw new Error("Access denied.");
-  className = String(className || "").trim();
-  if (!className) throw new Error("Class منتخب کریں۔");
-  const struckMap = getStruckOffMap_();
-  const classKey = className.toUpperCase();
-  const students = getStudentsData_().filter(s =>
-    s.className.toUpperCase() === classKey &&
-    !(struckMap[s.className.toUpperCase() + "|" + s.roll] &&
-      struckMap[s.className.toUpperCase() + "|" + s.roll].status === "STRUCK OFF")
-  );
-  const existing = getAttendanceForClass_(date || today_(), className);
-  const byRoll = {};
-  existing.forEach(r => byRoll[String(r.roll)] = r.status);
-  const attendanceLocked = existing.length > 0;
-  return students.map(s => ({
-    ...s,
-    status: byRoll[s.roll] || "Present",
-    attendanceLocked
-  }));
-}
+    .present { background:#e1f6ed; color:#08794f; }
+    .absent { background:#ffe8eb; color:#bd3043; }
+    .leave { background:#fff2d9; color:#a96b0a; }
 
-function getAttendanceForClass_(date, className) {
-  const key = "GHSS_DAY_" + String(date).replace(/[^0-9]/g, "") + "_" + Utilities.base64EncodeWebSafe(String(className).toUpperCase()).slice(0,35);
-  const cache = CacheService.getScriptCache();
-  const cached = cache.get(key);
-  if (cached) { try { return JSON.parse(cached); } catch (_) {} }
-  const sh = getSheet_(CONFIG.SHEETS.ATTENDANCE);
-  if (sh.getLastRow() < 2) return [];
-  const values = sh.getRange(2, 1, sh.getLastRow() - 1, 7).getDisplayValues();
-  const result = values.filter(r => String(r[0]).trim() === String(date).trim() &&
-    String(r[1]).trim().toUpperCase() === String(className).trim().toUpperCase())
-    .map(r => ({roll:String(r[2]||"").trim(), name:r[3], father:r[4], mobile:r[5], status:r[6]}));
-  try { cache.put(key, JSON.stringify(result), 120); } catch (_) {}
-  return result;
-}
+    .status-select {
+      min-width:112px;
+      padding:8px;
+      font-size:11px;
+    }
 
-function saveAttendance(token, className, date, records) {
-  const user = getSession_(token);
-  if (user.role !== "TEACHER") throw new Error("صرف Teacher حاضری محفوظ کر سکتا ہے۔");
-  className = String(className || "").trim();
-  date = date || today_();
-  if (!className || !Array.isArray(records) || !records.length) throw new Error("Class یا طلبہ کا ریکارڈ موجود نہیں۔");
-  const allowed = ["Present", "Absent", "C/Leave"];
-  records.forEach(r => { if (!allowed.includes(r.status)) throw new Error("غلط Attendance Status۔"); });
+    /* TEACHER STUDENT LIST: larger text and three clear status buttons */
+    #teacherListCard table th {
+      font-size:14px;
+      padding:15px 12px;
+    }
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const attendance = getSheet_(CONFIG.SHEETS.ATTENDANCE);
-    const absent = getSheet_(CONFIG.SHEETS.ABSENT);
-    const summary = getSheet_(CONFIG.SHEETS.SUMMARY);
+    #teacherListCard #teacherTable td {
+      font-size:17px;
+      font-weight:650;
+      padding:18px 14px;
+    }
 
-    // HARD LOCK: once this class/date exists, never overwrite or submit it again.
-    if (attendance.getLastRow() > 1) {
-      const savedKeys = attendance.getRange(2, 1, attendance.getLastRow() - 1, 2).getDisplayValues();
-      const alreadySaved = savedKeys.some(r =>
-        String(r[0]).trim() === String(date).trim() &&
-        String(r[1]).trim().toUpperCase() === className.toUpperCase()
-      );
-      if (alreadySaved) {
-        throw new Error("اس کلاس کی حاضری آج پہلے ہی محفوظ ہو چکی ہے۔ اب اسے تبدیل یا دوبارہ جمع نہیں کیا جا سکتا۔");
+    #teacherListCard #teacherTable th {
+      font-size:15px;
+      padding:17px 14px;
+    }
+
+    #teacherContactCard table { min-width:980px; }
+    #teacherContactCard th {
+      font-size:13px;
+      padding:14px 11px;
+    }
+    #teacherContactCard td {
+      font-size:13px;
+      font-weight:650;
+      padding:14px 11px;
+    }
+
+    .message-copy-btn {
+      border:0;
+      cursor:pointer;
+      background:#b98119;
+    }
+
+    .status-actions {
+      display:flex;
+      gap:6px;
+      flex-wrap:nowrap;
+      min-width:285px;
+    }
+
+    .status-choice {
+      border:1px solid transparent;
+      border-radius:8px;
+      padding:8px 10px;
+      font-size:11px;
+      font-weight:800;
+      cursor:pointer;
+      white-space:nowrap;
+      opacity:.72;
+      transition:.15s;
+    }
+
+    .status-choice.present-choice {
+      color:#08794f;
+      background:#e1f6ed;
+      border-color:#b7e8d1;
+    }
+
+    .status-choice.absent-choice {
+      color:#bd3043;
+      background:#ffe8eb;
+      border-color:#f4c2ca;
+    }
+
+    .status-choice.leave-choice {
+      color:#a96b0a;
+      background:#fff2d9;
+      border-color:#f1d9a7;
+    }
+
+    .status-choice.active {
+      opacity:1;
+      color:#fff !important;
+      outline:3px solid currentColor;
+      outline-offset:1px;
+      transform:translateY(-1px) scale(1.03);
+      box-shadow:0 4px 12px rgba(20,35,55,.22);
+    }
+    .status-choice.present-choice.active { background:#079b62; border-color:#04794c; }
+    .status-choice.absent-choice.active { background:#e62943; border-color:#bd1830; }
+    .status-choice.leave-choice.active { background:#f0a000; border-color:#c27d00; }
+    .status-choice { padding:10px 12px; font-size:12px; min-height:38px; }
+    #teacherListCard #teacherTable td { font-size:18px; font-weight:700; padding:20px 15px; }
+    #teacherListCard #teacherTable th { font-size:15px; padding:17px 14px; }
+    #teacherListCard #teacherTable td:nth-child(2) { min-width:190px; }
+    #teacherContactCard th { font-size:14px; padding:15px 12px; }
+    #teacherContactCard td { font-size:15px; font-weight:700; padding:16px 12px; }
+    #teacherContactCard table { min-width:900px; }
+
+    @media(max-width:700px) {
+      #teacherListCard #teacherTable td { font-size:15px; padding:16px 12px; }
+      #teacherListCard #teacherTable th { font-size:14px; padding:15px 12px; }
+      .status-actions { min-width:285px; gap:6px; }
+      .status-choice { padding:9px 10px; font-size:11px; min-height:38px; }
+      #teacherListCard #teacherTable td { font-size:16px; padding:17px 12px; }
+    }
+
+    .actions {
+      display:flex;
+      gap:7px;
+      flex-wrap:wrap;
+    }
+
+    #teacherContactCard th {
+      font-size:13px;
+      padding:13px 10px;
+    }
+
+    #teacherContactCard td {
+      font-size:13px;
+      font-weight:600;
+      padding:13px 10px;
+    }
+
+    .message-btn {
+      display:inline-block;
+      text-decoration:none;
+      background:#15966b;
+      color:white;
+      border-radius:8px;
+      padding:7px 10px;
+      font-size:11px;
+      font-weight:700;
+      white-space:nowrap;
+    }
+
+    .message-btn.disabled {
+      background:#aab4c0;
+      pointer-events:none;
+    }
+
+    .sms-btn {
+      background:#1769aa;
+    }
+
+    .notice {
+      display:none;
+      padding:12px 14px;
+      border-radius:10px;
+      margin:13px 0;
+      font-size:12px;
+      font-weight:600;
+    }
+
+    .notice.success { display:block; background:#e2f7ed; color:#08794f; }
+    .notice.error { display:block; background:#ffe8eb; color:#bd3043; }
+    .notice.info { display:block; background:#e7f1fc; color:#145b91; }
+
+    .hidden { display:none !important; }
+
+    .section-heading {
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:12px;
+      flex-wrap:wrap;
+      margin-bottom:15px;
+    }
+
+    .filters {
+      display:grid;
+      grid-template-columns:1fr 1fr auto;
+      gap:12px;
+      align-items:end;
+    }
+
+    .footer {
+      text-align:center;
+      color:#8794a5;
+      font-size:11px;
+      padding:20px;
+    }
+
+    .loading {
+      opacity:.6;
+      pointer-events:none;
+    }
+
+    /* Principal monthly outstanding fine summary */
+    #principalMonthlyFineDueCard h3 { font-size:21px; font-weight:900; color:#102b4e; }
+    #principalMonthlyFineDueCard .monthly-due-table { width:100%; min-width:0; border-collapse:collapse; }
+    #principalMonthlyFineDueCard .monthly-due-table th,
+    #principalMonthlyFineDueCard .monthly-due-table td { border:1px solid #536579; padding:9px 12px; font-size:15px; font-weight:900; color:#102b4e; }
+    #principalMonthlyFineDueCard .monthly-due-table thead th { background:#e8eef6; }
+    #principalMonthlyFineDueCard .monthly-due-table tfoot th { background:#fff0c8; font-size:17px; }
+    #principalMonthlyFineDueCard .monthly-due-table td:last-child,
+    #principalMonthlyFineDueCard .monthly-due-table th:last-child { text-align:right; }
+    #principalMonthlyFineDueCard .monthly-due-table tbody tr:nth-child(even) { background:#f3f6fb; }
+    #principalMonthlyFineDueBody.is-closed { display:none; }
+
+    @media(max-width:700px) {
+      .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .filters { grid-template-columns:1fr; }
+      .card { padding:16px; }
+      .login-card { padding:23px; }
+      .stat { padding:14px; }
+      .stat-number { font-size:23px; }
+      .toolbar { align-items:flex-start; }
+    }
+
+    /* LARGE CLASS-WISE ATTENDANCE SUMMARY */
+    #principalSummaryCard {
+      padding:30px;
+    }
+
+    #principalSummaryCard h3 {
+      font-size:23px;
+      font-weight:800;
+    }
+
+    #principalSummaryCard table {
+      min-width:750px;
+    }
+
+    #principalSummaryCard th {
+      font-size:15px;
+      padding:18px 15px;
+    }
+
+    #principalSummaryCard td {
+      font-size:16px;
+      font-weight:900;
+      padding:18px 15px;
+      color:#102b4e;
+    }
+
+    #principalSummaryCard th {
+      font-weight:900;
+      color:#102b4e;
+    }
+
+    /* Extra-bold text for the student list shown after clicking a summary card. */
+    #principalStudentListCard h3 {
+      font-weight:900;
+      color:#102b4e;
+    }
+
+    #principalStudentListCard th {
+      font-weight:900;
+      font-size:14px;
+      color:#102b4e;
+    }
+
+    #principalStudentListCard td {
+      font-weight:800;
+      font-size:14px;
+      color:#102b4e;
+    }
+
+    #principalSummaryCard tbody tr:nth-child(even) {
+      background:#f2f6fc;
+    }
+
+    @media(max-width:700px) {
+      #principalSummaryCard {
+        padding:18px;
+      }
+
+      #principalSummaryCard th {
+        font-size:13px;
+        padding:14px 12px;
+      }
+
+      #principalSummaryCard td {
+        font-size:15px;
+        padding:15px 12px;
       }
     }
 
-    ensureGmailColumn_(attendance);
-    ensureGmailColumn_(absent);
-    const submittingGmail = Session.getActiveUser().getEmail() ||
-      "Not available (Google privacy restriction)";
-
-    const now = new Date(), rows = [], absentRows = [];
-    let present = 0, absentCount = 0, leave = 0;
-    records.forEach(r => {
-      if (r.status === "Present") present++;
-      if (r.status === "Absent") absentCount++;
-      if (r.status === "C/Leave") leave++;
-      const row = [date, className, r.roll, r.name, r.father || "", r.mobile || "", r.status, user.username, now, submittingGmail];
-      rows.push(row);
-      if (r.status === "Absent" || r.status === "C/Leave") absentRows.push(row);
-    });
-    if (rows.length) attendance.getRange(attendance.getLastRow()+1, 1, rows.length, 10).setValues(rows);
-    if (absentRows.length) absent.getRange(absent.getLastRow()+1, 1, absentRows.length, 10).setValues(absentRows);
-    summary.appendRow([date, className, records.length, present, absentCount, leave]);
-    const registerMonthKey = "GHSS_REG_" + String(date).slice(0,7).replace("-","") + "_" + Utilities.base64EncodeWebSafe(className).slice(0,35);
-    const scriptCache = CacheService.getScriptCache();
-    scriptCache.remove(registerMonthKey);
-    scriptCache.remove("GHSS_DAY_" + String(date).replace(/[^0-9]/g, "") + "_" + Utilities.base64EncodeWebSafe(String(className).toUpperCase()).slice(0,35));
-    scriptCache.remove("GHSS_PRINCIPAL_DASH_" + String(date).replace(/[^0-9]/g, ""));
-    // Evaluate the just-saved day immediately; students reaching six consecutive
-    // saved school days as Absent are marked STRUCK OFF for the next attendance load.
-    updateAutomaticStruckOffs_(className);
-    return {
-      message:"حاضری کامیابی سے محفوظ ہوگئی۔",
-      total:records.length, present, absent:absentCount, leave,
-      submittingGmail, locked:true
-    };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function deleteClassDateRows_(sh, date, className) {
-  if (sh.getLastRow() < 2) return;
-  const data = sh.getRange(2, 1, sh.getLastRow()-1, 2).getDisplayValues();
-  for (let i = data.length-1; i >= 0; i--) {
-    if (String(data[i][0]) === String(date) && String(data[i][1]).toUpperCase() === String(className).toUpperCase()) sh.deleteRow(i+2);
-  }
-}
-
-// ---------------- EDIT STUDENT PROFILE ----------------
-function updateStudentDetails(token, className, roll, name, father, mobile) {
-  const user = getSession_(token);
-  if (user.role !== "TEACHER") throw new Error("صرف Teacher طلبہ کی معلومات تبدیل کر سکتا ہے۔");
-  className = String(className || "").trim();
-  roll = String(roll || "").trim();
-  name = String(name || "").trim();
-  father = String(father || "").trim();
-  mobile = String(mobile || "").trim();
-  if (!className || !roll || !name) throw new Error("Class، Roll No اور Student Name لازمی ہیں۔");
-
-  const sh = getSheet_(CONFIG.SHEETS.STUDENTS);
-  let cols = getStudentColumns_(sh);
-  if (cols.mobile < 0) {
-    const newCol = sh.getLastColumn() + 1;
-    sh.getRange(1, newCol).setValue("Parent Mobile");
-    cols.mobile = newCol - 1;
-  }
-  if (sh.getLastRow() < 2) throw new Error("Students شیٹ میں کوئی طالب علم موجود نہیں۔");
-  const data = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getDisplayValues();
-  let found = -1;
-  for (let i = 0; i < data.length; i++) {
-    if (String(data[i][cols.roll]).trim() === roll &&
-        String(data[i][cols.className]).trim().toUpperCase() === className.toUpperCase()) {
-      found = i + 2; break;
+    @media print {
+      body { background:white; }
+      .topbar { padding:12px; }
+      .no-print,.btn,.message-btn { display:none !important; }
+      .container { width:100%; margin:10px auto; }
+      .card,.stat { box-shadow:none; border:1px solid #ddd; }
+      .table-wrap { overflow:visible; }
+      table { min-width:0; }
+      th,td { padding:6px; font-size:10px; }
     }
-  }
-  if (found < 0) throw new Error("اس کلاس میں یہ Roll No نہیں ملا۔");
-  sh.getRange(found, cols.name+1).setValue(name);
-  sh.getRange(found, cols.father+1).setValue(father);
-  sh.getRange(found, cols.mobile+1).setValue(mobile);
-  CacheService.getScriptCache().remove("GHSS_CLASS_LIST_V1");
-  return {message:"طالب علم کی معلومات کامیابی سے اپ ڈیٹ ہوگئیں۔", name, father, mobile};
-}
+  
+    /* Added features: student editor and monthly fine report */
+    .edit-student-btn { background:#b88622; color:#fff; }
+    #studentEditModal {
+      position:fixed; inset:0; z-index:9999;
+      background:rgba(10,25,45,.68);
+      display:flex; align-items:center; justify-content:center;
+      padding:16px;
+    }
+    #studentEditModal .modal-box {
+      width:min(460px,100%); background:#fff; border-radius:15px;
+      padding:22px; box-shadow:0 18px 50px rgba(0,0,0,.28);
+    }
+    #studentEditModal .modal-box h3 { margin:0 0 16px; color:#17365d; }
+    .fine-total-box {
+      background:#edf4fc; border-left:5px solid #17365d;
+      border-radius:10px; padding:16px; margin:14px 0;
+      color:#17365d; font-weight:700;
+    }
+    .fine-total-box strong { display:block; font-size:27px; margin-top:4px; }
 
-// ---------------- MONTHLY FINE REPORT ----------------
-// Fine is calculated from saved attendance records. Re-saving a date replaces that date's
-// attendance rows, so the report never double-counts an absence.
-function getFineRate_(className) {
-  const match = String(className || "").match(/\d+/);
-  if (!match) return 0;
-  const grade = Number(match[0]);
-  if (grade >= 1 && grade <= 8) return 5;
-  if (grade === 9 || grade === 10) return 10;
-  return 0;
-}
-
-function getFinePaymentsSheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(CONFIG.SHEETS.FINE_PAYMENTS);
-  if (!sh) sh = createSheet_(ss, CONFIG.SHEETS.FINE_PAYMENTS,
-    ["Payment Date", "Month", "Class", "Roll No", "Student Name", "Amount Paid", "Received By", "Timestamp"]);
-  return sh;
-}
-
-function fineDateKey_(value) {
-  if (value instanceof Date && !isNaN(value.getTime())) {
-    return Utilities.formatDate(value, CONFIG.TIMEZONE, "yyyy-MM-dd");
-  }
-  const v = String(value || "").trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
-  const m = v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
-  if (m) return m[3] + "-" + String(m[2]).padStart(2,"0") + "-" + String(m[1]).padStart(2,"0");
-  return v;
-}
-
-function getMonthlyFineReport(token, className, month) {
-  const user = getSession_(token);
-  if (user.role !== "TEACHER" && user.role !== "PRINCIPAL") throw new Error("Access denied.");
-  className = String(className || "").trim();
-  month = String(month || Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "yyyy-MM")).trim();
-  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("ماہ درست منتخب کریں۔");
-  if (!className) throw new Error("Class منتخب کریں۔");
-
-  const rate = getFineRate_(className);
-  const sh = getSheet_(CONFIG.SHEETS.ATTENDANCE);
-  const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow()-1, 9).getValues() : [];
-  const byStudent = {};
-  let monthPresent = 0, monthMarked = 0;
-  rows.forEach(r => {
-    const dateKey = fineDateKey_(r[0]);
-    if (!dateKey.startsWith(month + "-") ||
-        String(r[1]).trim().toUpperCase() !== className.toUpperCase()) return;
-
-    const status = String(r[6] || "").trim().toLowerCase();
-    const rollNo = String(r[2] || "").trim();
-    if (!rollNo) return;
-
-    // Monthly class attendance percentage: Present / all marked attendance entries.
-    if (status === "present" || status === "absent" || status === "c/leave") {
-      monthMarked++;
-      if (status === "present") monthPresent++;
+    /* Teacher dashboard fine overview */
+    #fineDashboardCard {
+      background:linear-gradient(120deg,#102b4e,#1769aa);
+      color:#fff;
+      border:0;
+      overflow:hidden;
+    }
+    #fineDashboardCard h3 { color:#fff; margin:0; }
+    #fineDashboardCard .fine-dashboard-label { color:#dbe8f7; font-size:12px; font-weight:700; }
+    #fineDashboardCard .fine-dashboard-amount { font-size:32px; font-weight:800; margin:8px 0 3px; }
+    #fineDashboardCard .fine-dashboard-meta { color:#e7eff9; font-size:12px; }
+    #fineDashboardCard .fine-dashboard-btn { background:#e8b64c; color:#102b4e; font-weight:800; }
+    #fineDashboardCard::before,
+    #fineDashboardCard::after { content:none !important; display:none !important; }
+    .fine-dashboard-layout { display:flex; align-items:center; justify-content:space-between; gap:22px; }
+    .fine-dashboard-main { min-width:0; flex:1 1 auto; }
+    .fine-attendance-panel {
+      flex:0 0 150px; min-width:125px; text-align:center;
+      border-left:1px solid rgba(255,255,255,.28); padding:8px 8px 8px 20px;
+    }
+    .fine-attendance-value { font-size:30px; line-height:1.15; font-weight:900; margin:9px 0 3px; }
+    .fine-attendance-caption { color:#e7eff9; font-size:12px; }
+    @media (max-width:520px) {
+      .fine-dashboard-layout { gap:10px; }
+      .fine-attendance-panel { flex-basis:112px; min-width:105px; padding-left:10px; }
+      .fine-attendance-value { font-size:25px; }
+    }
+    #fineReportCard table { min-width:650px; }
+    @media print {
+      body.print-fine .topbar,
+      body.print-fine .footer,
+      body.print-fine .no-print { display:none !important; }
+      body.print-fine #loginPage,
+      body.print-fine #principalPage,
+      body.print-fine #teacherPage > *:not(#fineReportCard) { display:none !important; }
+      body.print-fine #teacherPage { display:block !important; }
+      body.print-fine #fineReportCard {
+        display:block !important; border:0; box-shadow:none; margin:0; padding:0;
+      }
+      body.print-fine #fineReportCard .table-wrap { overflow:visible; }
+      body.print-fine #fineReportCard table { min-width:0; width:100%; }
     }
 
-    if (status !== "absent") return;
-    if (!byStudent[rollNo]) byStudent[rollNo] = {absentDays:0, dates:[]};
-    if (!byStudent[rollNo].dates.includes(dateKey)) {
-      byStudent[rollNo].absentDays++;
-      byStudent[rollNo].dates.push(dateKey);
+
+    @media print {
+      body.print-session-teacher .topbar,
+      body.print-session-teacher .footer,
+      body.print-session-teacher .no-print,
+      body.print-session-teacher #loginPage,
+      body.print-session-teacher #principalPage,
+      body.print-session-teacher #teacherPage > *:not(#teacherSessionReportCard) { display:none !important; }
+      body.print-session-teacher #teacherPage,
+      body.print-session-teacher #teacherSessionReportCard { display:block !important; }
+      body.print-session-principal .topbar,
+      body.print-session-principal .footer,
+      body.print-session-principal .no-print,
+      body.print-session-principal #loginPage,
+      body.print-session-principal #teacherPage,
+      body.print-session-principal #principalPage > *:not(#principalSessionReportCard) { display:none !important; }
+      body.print-session-principal #principalPage,
+      body.print-session-principal #principalSessionReportCard { display:block !important; }
+      body.print-session-teacher table,
+      body.print-session-principal table { width:100%; min-width:0; }
+      body.print-session-teacher th, body.print-session-teacher td,
+      body.print-session-principal th, body.print-session-principal td { font-size:9px; padding:5px; }
     }
-  });
-  const attendancePercent = monthMarked ? Math.round((monthPresent / monthMarked) * 1000) / 10 : 0;
-
-  const paymentSheet = getFinePaymentsSheet_();
-  const paymentRows = paymentSheet.getLastRow() > 1
-    ? paymentSheet.getRange(2,1,paymentSheet.getLastRow()-1,8).getDisplayValues() : [];
-  const paidByStudent = {};
-  paymentRows.forEach(r => {
-    if (String(r[1]).trim() !== month || String(r[2]).trim().toUpperCase() !== className.toUpperCase()) return;
-    const roll = String(r[3] || "").trim();
-    if (roll) paidByStudent[roll] = (paidByStudent[roll] || 0) + (Number(r[5]) || 0);
-  });
-
-  const classStudents = getStudentsData_()
-    .filter(s => s.className.toUpperCase() === className.toUpperCase())
-    .sort((a,b) => a.roll.localeCompare(b.roll, undefined, {numeric:true}));
-  const allStudents = classStudents.map(s => {
-    const count = byStudent[s.roll] || {absentDays:0, dates:[]};
-    const fine = count.absentDays * rate;
-    const finePaid = paidByStudent[s.roll] || 0;
-    return {roll:s.roll,name:s.name,father:s.father,mobile:s.mobile,absentDays:count.absentDays,
-      rate, fine, finePaid, remainingFine:Math.max(0,fine-finePaid), dates:count.dates};
-  });
-
-  // Fine report must contain ONLY students who were marked Absent in this month.
-  const students = allStudents.filter(s => s.absentDays > 0 && s.fine > 0);
-  const totalAbsentDays = students.reduce((n,s) => n+s.absentDays, 0);
-  const totalFine = students.reduce((n,s) => n+s.fine, 0);
-  const totalPaid = students.reduce((n,s) => n+s.finePaid, 0);
-  return {school:CONFIG.SCHOOL,className,month,rate,totalStudents:classStudents.length,
-    studentsWithFine:students.length,totalAbsentDays,totalFine,totalPaid,
-    totalRemaining:Math.max(0,totalFine-totalPaid),attendancePercent,students};
-}
-
-function saveFinePayment(token, className, month, roll, amount) {
-  const user = getSession_(token);
-  if (!['TEACHER','PRINCIPAL'].includes(user.role)) throw new Error('Access denied.');
-  className = String(className || '').trim();
-  month = String(month || '').trim();
-  roll = String(roll || '').trim();
-  amount = Number(amount);
-  if (!className || !/^\d{4}-\d{2}$/.test(month) || !roll) throw new Error('Class، Month اور Roll No درست درج کریں۔');
-  if (!Number.isFinite(amount) || amount <= 0) throw new Error('جمع شدہ رقم صفر سے زیادہ درج کریں۔');
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const report = getMonthlyFineReport(token, className, month);
-    const student = report.students.find(s => s.roll === roll);
-    if (!student) throw new Error('طالب علم نہیں ملا۔');
-    if (student.remainingFine <= 0) throw new Error('اس طالب علم کا کوئی بقایا جرمانہ نہیں ہے۔');
-    if (amount > student.remainingFine) throw new Error('جمع رقم بقایا جرمانے سے زیادہ نہیں ہو سکتی۔ بقایا: Rs. ' + student.remainingFine);
-    const sh = getFinePaymentsSheet_();
-    sh.appendRow([today_(),month,className,roll,student.name,amount,user.username,new Date()]);
-    SpreadsheetApp.flush();
-    return {message:'Fine payment کامیابی سے محفوظ ہوگئی۔', amount, remaining:student.remainingFine-amount};
-  } finally {
-    lock.releaseLock();
-  }
-}
 
 
-// ---------------- PRINCIPAL MONTHLY CLASS-WISE OUTSTANDING FINE SUMMARY ----------------
-// Calculates unpaid fine for each active class and month in the current session.
-function getPrincipalMonthlyFineDueSummary(token) {
-  const user = getSession_(token);
-  if (user.role !== "PRINCIPAL") throw new Error("صرف Principal یہ Summary دیکھ سکتا ہے۔");
-
-  const start = CONFIG.SESSION_START.split("-").map(Number);
-  const end = CONFIG.SESSION_END.split("-").map(Number);
-  const months = [];
-  let y = start[0], m = start[1];
-  while (y < end[0] || (y === end[0] && m <= end[1])) {
-    months.push(Utilities.formatString("%04d-%02d", y, m));
-    m++; if (m > 12) { m = 1; y++; }
-  }
-
-  const students = getActiveStudentsData_();
-  const studentByKey = Object.create(null);
-  const classNames = Object.create(null);
-  students.forEach(st => {
-    const cls = String(st.className || "").trim();
-    const roll = String(st.roll || "").trim();
-    if (!cls || !roll) return;
-    classNames[cls] = true;
-    studentByKey[cls.toUpperCase() + "|" + roll] = cls;
-  });
-
-  const absentByMonth = Object.create(null);
-  const attendance = getSheet_(CONFIG.SHEETS.ATTENDANCE);
-  if (attendance.getLastRow() > 1) {
-    attendance.getRange(2, 1, attendance.getLastRow()-1, 9).getValues().forEach(r => {
-      const dateKey = fineDateKey_(r[0]);
-      const month = dateKey.slice(0, 7);
-      if (months.indexOf(month) < 0 || String(r[6] || "").trim().toLowerCase() !== "absent") return;
-      const clsRaw = String(r[1] || "").trim();
-      const roll = String(r[2] || "").trim();
-      const activeClass = studentByKey[clsRaw.toUpperCase() + "|" + roll];
-      if (!activeClass) return;
-      const key = month + "|" + activeClass.toUpperCase() + "|" + roll;
-      if (!absentByMonth[key]) absentByMonth[key] = Object.create(null);
-      absentByMonth[key][dateKey] = true;
-    });
-  }
-
-  const paidByMonth = Object.create(null);
-  const paymentSheet = getFinePaymentsSheet_();
-  if (paymentSheet.getLastRow() > 1) {
-    paymentSheet.getRange(2, 1, paymentSheet.getLastRow()-1, 8).getDisplayValues().forEach(r => {
-      const month = String(r[1] || "").trim();
-      const cls = String(r[2] || "").trim();
-      const roll = String(r[3] || "").trim();
-      if (months.indexOf(month) < 0 || !studentByKey[cls.toUpperCase() + "|" + roll]) return;
-      const key = month + "|" + cls.toUpperCase() + "|" + roll;
-      paidByMonth[key] = (paidByMonth[key] || 0) + (Number(String(r[5] || "0").replace(/[^0-9.-]/g, "")) || 0);
-    });
-  }
-
-  const rows = [];
-  let grandTotal = 0;
-  months.forEach(month => {
-    const classTotals = Object.create(null);
-    students.forEach(st => {
-      const cls = String(st.className || "").trim();
-      const roll = String(st.roll || "").trim();
-      const key = month + "|" + cls.toUpperCase() + "|" + roll;
-      const absentDays = absentByMonth[key] ? Object.keys(absentByMonth[key]).length : 0;
-      if (!absentDays) return;
-      const assessed = absentDays * getFineRate_(cls);
-      const paid = paidByMonth[key] || 0;
-      const due = Math.max(0, assessed - paid);
-      if (due > 0) classTotals[cls] = (classTotals[cls] || 0) + due;
-    });
-    const details = [];
-    let monthTotal = 0;
-    Object.keys(classTotals).sort((a,b) => a.localeCompare(b, undefined, {numeric:true})).forEach(cls => {
-      const amount = Math.round(classTotals[cls] * 100) / 100;
-      if (amount <= 0) return;
-      details.push({className:cls, amountDue:amount});
-      monthTotal += amount;
-    });
-    if (details.length) {
-      rows.push({month, details, monthTotal:Math.round(monthTotal * 100) / 100});
-      grandTotal += monthTotal;
-    }
-  });
-
-  return {school:CONFIG.SCHOOL, session:CONFIG.SESSION_YEAR, months, rows,
-    grandTotal:Math.round(grandTotal * 100) / 100};
-}
-
-
-// ---------------- SESSION-WISE ATTENDANCE REPORT ----------------
-// Session 2026-27: 01-Jun-2026 to 31-May-2027.
-// Percentage = Present Days / Class Marked School Days * 100.
-// C/Leave is counted separately and is not counted as Present.
-function getSessionAttendanceReport(token, className) {
-  const user = getSession_(token);
-  if (!["TEACHER", "PRINCIPAL"].includes(user.role)) throw new Error("Access denied.");
-
-  className = String(className || "").trim();
-  if (user.role === "TEACHER" && !className) throw new Error("Teacher اپنی کلاس منتخب کریں۔");
-
-  const start = CONFIG.SESSION_START;
-  const end = CONFIG.SESSION_END;
-  const attendance = getSheet_(CONFIG.SHEETS.ATTENDANCE);
-  const raw = attendance.getLastRow() > 1
-    ? attendance.getRange(2, 1, attendance.getLastRow() - 1, 9).getValues()
-    : [];
-
-  const sessionRows = raw.filter(r => {
-    const day = fineDateKey_(r[0]);
-    return day >= start && day <= end;
-  });
-
-  // Count distinct school days on which attendance was saved for each class.
-  const classDays = {};
-  const studentCounts = {};
-  sessionRows.forEach(r => {
-    const day = fineDateKey_(r[0]);
-    const cls = String(r[1] || "").trim();
-    const roll = String(r[2] || "").trim();
-    const status = String(r[6] || "").trim();
-    if (!cls || !roll || !day) return;
-
-    if (!classDays[cls]) classDays[cls] = {};
-    classDays[cls][day] = true;
-
-    const key = cls.toUpperCase() + "|" + roll;
-    if (!studentCounts[key]) {
-      studentCounts[key] = {present:0, absent:0, leave:0, seen:{}};
-    }
-    // Protect against accidental duplicate rows for the same student/date.
-    if (studentCounts[key].seen[day]) return;
-    studentCounts[key].seen[day] = true;
-    if (status === "Present") studentCounts[key].present++;
-    else if (status === "Absent") studentCounts[key].absent++;
-    else if (status === "C/Leave") studentCounts[key].leave++;
-  });
-
-  const allStudents = getStudentsData_()
-    .sort((a,b) => a.className.localeCompare(b.className, undefined, {numeric:true}) ||
-      a.roll.localeCompare(b.roll, undefined, {numeric:true}));
-
-  const fullReport = allStudents.map(s => {
-    const key = s.className.toUpperCase() + "|" + s.roll;
-    const count = studentCounts[key] || {present:0, absent:0, leave:0};
-    const markedDays = Object.keys(classDays[s.className] || {}).length;
-    const percent = markedDays ? Math.round((count.present / markedDays) * 10000) / 100 : 0;
-    return {
-      session:CONFIG.SESSION_YEAR, className:s.className, roll:s.roll, name:s.name, father:s.father,
-      present:count.present, absent:count.absent, leave:count.leave,
-      markedDays, attendancePercent:percent
-    };
-  });
-
-  const report = fullReport.filter(s =>
-    !className || s.className.toUpperCase() === className.toUpperCase()
-  );
-
-  // Keep one current full-school session report in Google Sheets (no duplicate append rows).
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let reportSheet = ss.getSheetByName(CONFIG.SHEETS.SESSION_REPORT);
-  if (!reportSheet) reportSheet = createSheet_(ss, CONFIG.SHEETS.SESSION_REPORT,
-    ["Session", "Class", "Roll No", "Student Name", "Father Name", "Present Days", "Absent Days", "C/Leave Days", "Marked School Days", "Attendance %", "Generated At"]);
-  const headers = ["Session", "Class", "Roll No", "Student Name", "Father Name", "Present Days", "Absent Days", "C/Leave Days", "Marked School Days", "Attendance %", "Generated At"];
-  reportSheet.getRange(1,1,1,headers.length).setValues([headers]);
-  reportSheet.getRange(1,1,1,headers.length).setFontWeight("bold").setBackground("#17365D").setFontColor("#FFFFFF");
-  if (reportSheet.getLastRow() > 1) reportSheet.getRange(2,1,reportSheet.getLastRow()-1,headers.length).clearContent();
-  const generatedAt = new Date();
-  if (fullReport.length) {
-    const values = fullReport.map(s => [s.session,s.className,s.roll,s.name,s.father,s.present,s.absent,s.leave,s.markedDays,s.attendancePercent + "%",generatedAt]);
-    reportSheet.getRange(2,1,values.length,headers.length).setValues(values);
-  }
-  reportSheet.setFrozenRows(1);
-  reportSheet.autoResizeColumns(1, headers.length);
-
-  const markedDaysForClass = className
-    ? Object.keys(classDays[className] || {}).length
-    : 0;
-  const classPresentTotal = report.reduce((sum, student) => sum + Number(student.present || 0), 0);
-  const classAttendancePercent = className && markedDaysForClass && report.length
-    ? Math.round((classPresentTotal / (markedDaysForClass * report.length)) * 1000) / 10
-    : 0;
-
-  return {
-    school:CONFIG.SCHOOL, session:CONFIG.SESSION_YEAR, startDate:start, endDate:end,
-    className:className || "All Classes", totalStudents:report.length,
-    classAttendancePercent, markedSchoolDays:markedDaysForClass, students:report
-  };
-}
-
-
-// ---------------- MONTHLY CLASS ATTENDANCE REGISTER ----------------
-function getMonthlyAttendanceRegister(token, className, month) {
-  const user = getSession_(token);
-  if (!["TEACHER","PRINCIPAL"].includes(user.role)) throw new Error("Access denied.");
-  className = String(className || "").trim();
-  month = String(month || Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "yyyy-MM")).trim();
-  if (!className) throw new Error("Class منتخب کریں۔");
-  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("ماہ اور سال درست منتخب کریں۔");
-  const parts = month.split("-").map(Number), year = parts[0], monthNo = parts[1];
-  if (monthNo < 1 || monthNo > 12) throw new Error("ماہ درست منتخب کریں۔");
-
-  const cache = CacheService.getScriptCache();
-  const cacheKey = "GHSS_REG_" + month.replace("-", "") + "_" + Utilities.base64EncodeWebSafe(className).slice(0,35);
-  const cached = cache.get(cacheKey);
-  if (cached) { try { return JSON.parse(cached); } catch (_) {} }
-
-  const daysInMonth = new Date(year, monthNo, 0).getDate();
-  const dates = Array.from({length:daysInMonth}, (_,i) => year + "-" + String(monthNo).padStart(2,"0") + "-" + String(i+1).padStart(2,"0"));
-  const attendance = getSheet_(CONFIG.SHEETS.ATTENDANCE);
-  const last = attendance.getLastRow();
-  const raw = last > 1 ? attendance.getRange(2,1,last-1,9).getValues() : [];
-  const clsKey = className.toUpperCase();
-  const monthMarkedDates = Object.create(null), monthStatus = Object.create(null);
-  const sessionDates = Object.create(null), sessionCounts = Object.create(null);
-  raw.forEach(r => {
-    const cls = String(r[1] || "").trim();
-    if (cls.toUpperCase() !== clsKey) return;
-    const day = fineDateKey_(r[0]), roll = String(r[2] || "").trim();
-    const status = String(r[6] || "").trim();
-    if (!day || !roll || !["Present","Absent","C/Leave"].includes(status)) return;
-    const key = clsKey + "|" + roll;
-    if (day >= CONFIG.SESSION_START && day <= CONFIG.SESSION_END) {
-      sessionDates[day] = true;
-      if (!sessionCounts[key]) sessionCounts[key] = {present:0,seen:Object.create(null)};
-      if (!sessionCounts[key].seen[day]) {
-        sessionCounts[key].seen[day] = true;
-        if (status === "Present") sessionCounts[key].present++;
+    /* MOBILE LOGIN: larger, easier-to-read controls */
+    @media (max-width:520px) {
+      .container {
+        width:96%;
+        margin:16px auto;
+      }
+      .login-card {
+        width:100%;
+        max-width:none;
+        margin:14px auto;
+        padding:34px 23px 32px;
+        border-radius:22px;
+      }
+      .role-buttons { gap:10px; margin:24px 0 22px; }
+      .role-btn { min-height:64px; font-size:17px; }
+      #loginPage h2 {
+        font-size:27px !important;
+        line-height:1.25;
+        margin-bottom:12px;
+      }
+      #loginPage > p:first-of-type {
+        font-size:15px !important;
+        margin:12px 0 20px;
+      }
+      #loginPage label {
+        font-size:14px;
+        margin-bottom:9px;
+      }
+      #loginPage .field {
+        margin:19px 0;
+      }
+      #loginPage input {
+        min-height:56px;
+        padding:16px 15px;
+        font-size:18px;
+        border-radius:12px;
+      }
+      #loginPage .username-options button {
+        padding:16px;
+        font-size:17px;
+      }
+      #loginPage #loginBtn {
+        min-height:56px;
+        padding:15px 18px;
+        font-size:17px;
+        border-radius:12px;
+      }
+      #loginPage > p:last-of-type {
+        font-size:13px !important;
+        margin-top:20px !important;
       }
     }
-    if (day.startsWith(month + "-")) {
-      monthMarkedDates[day] = true;
-      if (!monthStatus[key]) monthStatus[key] = Object.create(null);
-      monthStatus[key][day] = status;
+
+    @media (max-width:360px) {
+      .login-card {
+        padding:25px 19px 22px;
+      }
+      #loginPage h2 { font-size:25px !important; }
+      #loginPage input { font-size:17px; }
     }
+
+
+    .attendance-register-table { min-width:1100px; }
+    .attendance-register-table th,.attendance-register-table td { text-align:center; padding:6px 4px; font-size:10px; }
+    .attendance-register-table td:nth-child(2),.attendance-register-table td:nth-child(3) { text-align:left; white-space:nowrap; }
+    .low-attendance-row td { background:#ffe0e3 !important; color:#a31328 !important; font-weight:900 !important; }
+    .low-attendance-note { color:#b42335; font-weight:800; font-size:12px; }
+
+    /* FULL-SCREEN MOBILE LOGIN: school identity stays inside the blue panel */
+    .login-school-name {
+      color:#fff; text-align:center; font-family:"Playfair Display",Georgia,serif;
+      font-size:clamp(21px,5vw,30px); font-weight:700; line-height:1.35;
+      letter-spacing:.25px; margin:0 auto 8px;
+    }
+    .login-system-name {
+      text-align:center; color:#f3d58f; font-size:11px; font-weight:800;
+      letter-spacing:1.5px; line-height:1.5; margin:0 auto 22px;
+    }
+    @media (max-width:520px) {
+      body:has(#loginPage:not(.hidden)) { min-height:100svh; background:linear-gradient(145deg,#eaf0f8,#dce6f2); overflow-x:hidden; }
+      body:has(#loginPage:not(.hidden)) .topbar,
+      body:has(#loginPage:not(.hidden)) .footer { display:none !important; }
+      body:has(#loginPage:not(.hidden)) .container { width:100%; min-height:100svh; margin:0; padding:0; }
+      body:has(#loginPage:not(.hidden)) .login-card {
+        width:100%; max-width:none; min-height:100svh; min-height:100dvh; margin:0;
+        border-radius:0; padding:max(30px,env(safe-area-inset-top)) 22px max(30px,env(safe-area-inset-bottom));
+        display:flex; flex-direction:column; justify-content:center; box-shadow:none; border:0;
+      }
+      body:has(#loginPage:not(.hidden)) .login-school-name { font-size:clamp(22px,6vw,29px); margin-bottom:9px; }
+      body:has(#loginPage:not(.hidden)) .login-system-name { font-size:10px; margin-bottom:25px; }
+      body:has(#loginPage:not(.hidden)) #loginPage h2 { font-size:clamp(25px,6.5vw,31px) !important; line-height:1.25; margin:0 0 8px; }
+      body:has(#loginPage:not(.hidden)) #loginPage .login-intro { margin:10px 0 18px; font-size:16px !important; }
+      body:has(#loginPage:not(.hidden)) .role-buttons { gap:12px; margin:12px 0 17px; }
+      body:has(#loginPage:not(.hidden)) .role-btn { min-height:62px; font-size:17px; }
+      body:has(#loginPage:not(.hidden)) #loginPage .field { margin:4px 0 17px; }
+      body:has(#loginPage:not(.hidden)) #loginPage input { min-height:60px; font-size:19px; }
+      body:has(#loginPage:not(.hidden)) #loginPage #loginBtn { min-height:64px; font-size:18px; margin-top:8px; }
+      body:has(#loginPage:not(.hidden)) #loginPage > p:last-of-type { margin-top:18px !important; font-size:12px !important; }
+    }
+
+
+    /* Dashboard cards: clear icon-like visual labels and print controls */
+    .stat-label { line-height:1.5; }
+    .stat { position:relative; }
+    .pdf-print-btn { white-space:nowrap; }
+
+    /* Class-colour attendance sheet themes */
+    #teacherPage.class-theme-red { --class-accent:#d62828; --class-soft:#fff0f0; }
+    #teacherPage.class-theme-blue { --class-accent:#1769c2; --class-soft:#edf5ff; }
+    #teacherPage.class-theme-green { --class-accent:#16834a; --class-soft:#edfff4; }
+    #teacherPage.class-theme-orange { --class-accent:#e17b16; --class-soft:#fff5e9; }
+    #teacherPage[class*="class-theme-"] #teacherListCard,
+    #teacherPage[class*="class-theme-"] #struckOffCard { border-top:6px solid var(--class-accent); }
+    #teacherPage[class*="class-theme-"] #teacherListCard .section-heading h3,
+    #teacherPage[class*="class-theme-"] #struckOffCard .section-heading h3 { color:var(--class-accent); }
+    #teacherPage[class*="class-theme-"] #teacherTable thead th,
+    #teacherPage[class*="class-theme-"] #struckOffCard thead th { background:var(--class-accent); color:#fff; }
+    #teacherPage[class*="class-theme-"] #teacherListInfo { color:var(--class-accent) !important; font-weight:800; }
+    .struck-off-badge { display:inline-block; padding:4px 8px; border-radius:20px; background:#fee2e2; color:#b91c1c; font-size:11px; font-weight:800; }
+    .readd-student-btn { background:#16834a; color:#fff; }
+  </style>
+</head>
+
+<body>
+
+  <iframe id="ghssApiFrame" name="ghssApiFrame"
+    title="GHSS API connection"
+    style="display:none;width:0;height:0;border:0"></iframe>
+  <script src="./api-bridge.js"></script>
+
+  <header class="topbar">
+    <div class="school-title">GOVT. HIGHER SECONDARY SCHOOL</div>
+    <div class="school-subtitle">NASEER KILLI, MARDAN</div>
+    <div class="app-title">SMART ATTENDANCE MANAGEMENT SYSTEM</div>
+  </header>
+
+  <main class="container">
+
+    <!-- LOGIN -->
+    <section id="loginPage" class="card login-card">
+      <div class="login-school-name">
+        GOVT. HIGHER SECONDARY SCHOOL<br>
+        NASEER KILLI, MARDAN
+      </div>
+      <div class="login-system-name">SMART ATTENDANCE MANAGEMENT SYSTEM</div>
+      <h2 style="text-align:center">Principal / Teacher Dashboard</h2>
+      <p class="login-intro" style="text-align:center">Select your login type</p>
+
+      <div class="role-buttons" aria-label="Select login type">
+        <button type="button" id="teacherRoleBtn" class="role-btn" onclick="selectLoginRole('teacher')">TEACHER</button>
+        <button type="button" id="principalRoleBtn" class="role-btn" onclick="selectLoginRole('principal')">PRINCIPAL</button>
+      </div>
+
+      <div class="field">
+        <label for="password">PASSWORD</label>
+        <input id="password" type="password" placeholder="Enter Password"
+               autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+      </div>
+
+      <div id="loginNotice" class="notice"></div>
+
+      <button id="loginBtn" class="btn btn-block" onclick="doLogin()">
+        LOGIN TO SYSTEM
+      </button>
+
+      <p style="text-align:center;color:#8995a5;font-size:11px;margin-top:20px">
+        Authorized School Staff Only
+      </p>
+    </section>
+
+    <!-- TEACHER PAGE -->
+    <section id="teacherPage" class="hidden">
+      <div class="toolbar">
+        <div>
+          <h2 style="margin-bottom:5px">Teacher Dashboard</h2>
+          <span class="user-chip" id="teacherUser"></span>
+        </div>
+        <div class="actions no-print">
+          <button class="btn btn-gold" onclick="loadSessionReport(false)">SESSION ATTENDANCE REPORT</button>
+          <button class="btn btn-dark" onclick="openMonthlyRegister(false)">MONTHLY CLASS REGISTER</button>
+          <button class="btn btn-red" onclick="doLogout()">Logout</button>
+        </div>
+      </div>
+
+      <div id="fineDashboardCard" class="card">
+        <div class="fine-dashboard-layout">
+          <div class="fine-dashboard-main">
+            <div class="fine-dashboard-label">CLASS MONTHLY FINE</div>
+            <h3 id="fineDashboardClass" style="margin-top:5px">Select a class</h3>
+            <div class="fine-dashboard-amount" id="fineDashboardAmount">Rs. 0</div>
+            <div class="fine-dashboard-meta" id="fineDashboardMeta">Select a class to view its monthly fine.</div>
+            <div class="actions no-print" style="margin-top:15px">
+              <button class="btn fine-dashboard-btn" type="button" onclick="openMonthlyFine()">VIEW FINE DETAILS</button>
+            </div>
+          </div>
+          <div class="fine-attendance-panel">
+            <div class="fine-dashboard-label">SESSION ATTENDANCE</div>
+            <div class="fine-attendance-value" id="fineDashboardAttendance">0%</div>
+            <div class="fine-attendance-caption">Session 2026–27</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-heading">
+          <h3 style="margin:0">Daily Attendance</h3>
+          <span style="color:#8995a5;font-size:11px">Select class and date</span>
+        </div>
+
+        <div class="filters">
+          <div class="field">
+            <label>SELECT CLASS / SECTION</label>
+            <select id="teacherClass" onchange="onTeacherClassChange()">
+              <option value="">Loading classes...</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>ATTENDANCE DATE</label>
+            <input type="date" id="teacherDate">
+          </div>
+
+          <button class="btn" onclick="loadTeacherStudents()">LOAD STUDENTS</button>
+        </div>
+      </div>
+
+      <div id="teacherStats" class="stats hidden">
+        <div class="stat">
+          <div class="stat-label">👥 &nbsp; TOTAL STUDENTS</div>
+          <div class="stat-number" id="tTotal">0</div>
+        </div>
+        <div class="stat green">
+          <div class="stat-label">✅ &nbsp; PRESENT</div>
+          <div class="stat-number" id="tPresent">0</div>
+        </div>
+        <div class="stat red">
+          <div class="stat-label">📕 &nbsp; ABSENT</div>
+          <div class="stat-number" id="tAbsent">0</div>
+        </div>
+        <div class="stat orange">
+          <div class="stat-label">🟠 &nbsp; C/LEAVE</div>
+          <div class="stat-number" id="tLeave">0</div>
+        </div>
+      </div>
+      <div class="actions no-print" style="margin:-8px 0 16px">
+        <button class="btn btn-dark btn-small" type="button" onclick="printCardPdf('teacherStats','TEACHER DAILY ATTENDANCE SUMMARY')">⬇ DOWNLOAD SUMMARY PDF / PRINT</button>
+      </div>
+
+      <div id="teacherListCard" class="card hidden">
+        <div class="section-heading">
+          <div>
+            <h3 style="margin-bottom:4px">Student Attendance List</h3>
+            <span id="teacherListInfo" style="font-size:11px;color:#8794a5"></span>
+          </div>
+          <div class="actions no-print">
+            <button class="btn btn-small btn-green" onclick="setAllStatus('Present')">All Present</button>
+            <button class="btn btn-small btn-gold" onclick="setAllStatus('C/Leave')">All C/Leave</button>
+            <button class="btn btn-small btn-dark" onclick="openMonthlyFine()">MONTHLY FINE</button>
+          </div>
+        </div>
+
+        <div id="teacherNotice" class="notice"></div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Roll No</th>
+                <th>Student Name</th>
+                <th>Father Name</th>
+                <th>Status</th>
+                <th class="no-print">EDIT</th>
+              </tr>
+            </thead>
+            <tbody id="teacherTable"></tbody>
+          </table>
+        </div>
+
+        <div class="actions no-print" style="margin-top:18px">
+          <button id="attendanceSaveBtn" class="btn btn-green" onclick="saveTeacherAttendance()">SAVE ATTENDANCE</button>
+          <button class="btn btn-dark" type="button" onclick="printCardPdf('teacherListCard','TEACHER CLASS ATTENDANCE LIST')">⬇ DOWNLOAD PDF / PRINT</button>
+        </div>
+
+        <div class="card" id="teacherContactCard" style="margin-top:22px">
+          <div class="section-heading">
+            <div>
+              <h3 style="margin-bottom:4px">Absent &amp; C/Leave Students</h3>
+              <span style="font-size:11px;color:#8794a5">Only absent and casual-leave students appear here for parent contact</span>
+            </div>
+            <div class="actions no-print">
+  <span class="user-chip" id="teacherContactCount">0 Students</span>
+  <button class="btn btn-dark" type="button" onclick="printCardPdf('teacherContactCard','ABSENT AND C/LEAVE STUDENTS')">⬇ PDF / PRINT</button>
+  <button class="btn btn-green" type="button" onclick="startBulkWhatsApp(false)">
+    WhatsApp All Absent + C/Leave
+  </button>
+</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Roll No</th>
+                  <th>Student Name</th>
+                  <th>Father Name</th>
+                  <th>Status</th>
+                  <th class="no-print">WhatsApp</th>
+                  <th class="no-print">SMS</th>
+                </tr>
+              </thead>
+              <tbody id="teacherContactTable"></tbody>
+            </table>
+          </div>
+          <p id="teacherContactEmpty" class="empty-message" style="display:none">
+            No absent or C/Leave students in this class.
+          </p>
+        </div>
+      </div>
+
+      <div id="struckOffCard" class="card hidden">
+        <div class="section-heading">
+          <div>
+            <h3 style="margin-bottom:4px">STRUCK OFF STUDENTS</h3>
+            <span id="struckOffInfo" style="font-size:11px;color:#8794a5">Students absent for 6 consecutive marked school days</span>
+          </div>
+          <div class="actions no-print">
+            <span class="user-chip" id="struckOffCount">0 Students</span>
+            <button class="btn btn-small btn-dark" type="button" onclick="loadStruckOffStudents()">REFRESH</button>
+          </div>
+        </div>
+        <div id="struckOffNotice" class="notice"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Roll No</th><th>Student Name</th><th>Father Name</th><th>Struck Off Date</th><th class="no-print">ACTION</th></tr></thead>
+            <tbody id="struckOffTable"></tbody>
+          </table>
+        </div>
+        <p id="struckOffEmpty" class="empty-message" style="display:none">No struck-off students in this class.</p>
+      </div>
+
+      <div id="fineReportCard" class="card hidden">
+        <div class="section-heading">
+          <div>
+            <h3 style="margin-bottom:4px">Monthly Fine Report</h3>
+            <span id="fineClassLabel" style="font-size:12px;color:#8794a5"></span>
+          </div>
+          <div class="actions no-print">
+            <div class="field" style="margin:0">
+              <label>SELECT MONTH</label>
+              <input type="month" id="fineMonth">
+            </div>
+            <button class="btn btn-small" onclick="loadMonthlyFine()">VIEW REPORT</button>
+            <button class="btn btn-small btn-dark" onclick="printCardPdf('fineReportCard','MONTHLY FINE REPORT')">⬇ DOWNLOAD PDF / PRINT</button>
+            <button class="btn btn-small btn-red" onclick="closeFineReport()">CLOSE</button>
+          </div>
+        </div>
+        <div id="fineNotice" class="notice"></div>
+        <div class="fine-total-box">
+          TOTAL MONTHLY FINE (Rs.)
+          <strong id="fineGrandTotal">0</strong>
+          <span id="fineRateLabel" style="font-size:12px;font-weight:500"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Roll No</th>
+                <th>Student Name</th>
+                <th>Father Name</th>
+                <th>Absent Days</th>
+                <th>Fine / Day</th>
+                <th>Total Fine (Rs.)</th>
+              </tr>
+            </thead>
+            <tbody id="fineReportTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="teacherSessionReportCard" class="card hidden">
+        <div class="section-heading">
+          <div>
+            <h3 style="margin-bottom:4px">Session-wise Attendance Report</h3>
+            <span id="teacherSessionLabel" style="font-size:12px;color:#718096">Academic Session 2026-27</span>
+          </div>
+          <div class="actions no-print">
+            <button class="btn btn-small btn-dark" onclick="printCardPdf('teacherSessionReportCard','TEACHER SESSION ATTENDANCE REPORT')">⬇ DOWNLOAD PDF / PRINT</button>
+            <button class="btn btn-small btn-red" onclick="closeSessionReport(false)">CLOSE</button>
+          </div>
+        </div>
+        <div id="teacherSessionNotice" class="notice"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Roll No</th><th>Student Name</th><th>Father Name</th>
+              <th>Present</th><th>Absent</th><th>C/Leave</th><th>Marked Days</th><th>Attendance %</th>
+            </tr></thead>
+            <tbody id="teacherSessionTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="teacherMonthlyRegisterCard" class="card hidden">
+        <div class="section-heading">
+          <div><h3>Monthly Class Attendance Register</h3><span id="teacherMonthlyLabel"></span></div>
+          <div class="actions no-print">
+            <input type="month" id="teacherRegisterMonth">
+            <button class="btn btn-small" onclick="refreshMonthlyRegister(false)">VIEW</button>
+            <button class="btn btn-small btn-dark" onclick="printCardPdf('teacherMonthlyRegisterCard','MONTHLY CLASS ATTENDANCE REGISTER')">⬇ PRINT / PDF</button>
+            <button class="btn btn-small btn-red" onclick="closeMonthlyRegister(false)">CLOSE</button>
+          </div>
+        </div>
+        <div class="low-attendance-note">Red row: Monthly attendance below 90% OR session attendance below 85%.</div>
+        <div class="table-wrap"><table class="attendance-register-table"><thead id="teacherMonthlyHead"></thead><tbody id="teacherMonthlyBody"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- PRINCIPAL PAGE -->
+    <section id="principalPage" class="hidden">
+      <div class="toolbar">
+        <div>
+          <h2 style="margin-bottom:5px">Principal Dashboard</h2>
+          <span class="user-chip" id="principalUser"></span>
+        </div>
+        <div class="actions no-print">
+          <button class="btn btn-gold" onclick="loadSessionReport(true)">SESSION ATTENDANCE REPORT</button>
+          <button class="btn btn-dark" onclick="openMonthlyRegister(true)">MONTHLY CLASS REGISTER</button>
+          <button class="btn btn-red" onclick="loadLowAttendance()">🔴 LOW ATTENDANCE STUDENTS</button>
+          <button class="btn btn-red" onclick="loadPrincipalStruckOff()">🚫 STRUCK OFF STUDENTS</button>
+          <button class="btn btn-dark" onclick="showPasswordPanel()">Change Password</button>
+          <button class="btn btn-red" onclick="doLogout()">Logout</button>
+        </div>
+      </div>
+
+      <div class="card no-print">
+        <div class="section-heading">
+          <h3 style="margin:0">Attendance Overview</h3>
+          <span style="color:#8794a5;font-size:11px">Whole School Report</span>
+        </div>
+
+        <div class="filters">
+          <div class="field">
+            <label>SELECT DATE</label>
+            <input type="date" id="principalDate">
+          </div>
+          <div class="field">
+            <label>FILTER CLASS</label>
+            <select id="principalClass">
+              <option value="">All Classes</option>
+            </select>
+          </div>
+          <button class="btn" onclick="loadPrincipalDashboard()">VIEW REPORT</button>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat principal-click-card" role="button" tabindex="0" data-filter="total" onclick="filterPrincipalSummary('total')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();filterPrincipalSummary('total')}">
+          <div class="stat-label">👥 &nbsp; TOTAL STUDENTS</div>
+          <div class="stat-number" id="pTotal">0</div>
+        </div>
+        <div class="stat green principal-click-card" role="button" tabindex="0" data-filter="present" onclick="filterPrincipalSummary('present')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();filterPrincipalSummary('present')}">
+          <div class="stat-label">✅ &nbsp; PRESENT</div>
+          <div class="stat-number" id="pPresent">0</div>
+        </div>
+        <div class="stat red principal-click-card" role="button" tabindex="0" data-filter="absent" onclick="filterPrincipalSummary('absent')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();filterPrincipalSummary('absent')}">
+          <div class="stat-label">📕 &nbsp; ABSENT</div>
+          <div class="stat-number" id="pAbsent">0</div>
+        </div>
+        <div class="stat orange principal-click-card" role="button" tabindex="0" data-filter="leave" onclick="filterPrincipalSummary('leave')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();filterPrincipalSummary('leave')}">
+          <div class="stat-label">🟠 &nbsp; C/LEAVE</div>
+          <div class="stat-number" id="pLeave">0</div>
+        </div>
+      </div>
+
+      <div class="card" id="principalSummaryCard">
+        <div class="section-heading">
+          <div>
+            <h3 style="margin-bottom:4px">Class-wise Attendance Summary</h3>
+            <span id="principalReportDate" style="font-size:11px;color:#8794a5"></span>
+          </div>
+          <button class="btn btn-dark btn-small no-print" type="button" onclick="printCardPdf('principalSummaryCard','CLASS-WISE ATTENDANCE SUMMARY')">⬇ DOWNLOAD PDF / PRINT</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Class / Section</th>
+                <th>Total</th>
+                <th>Present</th>
+                <th>Absent</th>
+                <th>C/Leave</th>
+              </tr>
+            </thead>
+            <tbody id="classSummaryTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="principalMonthlyFineDueCard" class="card">
+        <div class="section-heading">
+          <div>
+            <h3 style="margin-bottom:4px">MONTHLY CLASS-WISE OUTSTANDING FINE SUMMARY</h3>
+            <span id="principalMonthlyFineDueInfo" style="font-size:11px;color:#718096">Select a month to view each class separately</span>
+            <div class="no-print" style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <label for="principalFineMonthSelect" style="font-weight:800">SELECT MONTH:</label>
+              <select id="principalFineMonthSelect" onchange="renderPrincipalMonthlyFineDueMonth()" style="padding:8px 10px;border:1px solid #9aa9bb;border-radius:6px;font-weight:800;min-width:180px">
+                <option value="">Loading months...</option>
+              </select>
+            </div>
+          </div>
+          <div class="actions no-print">
+            <button class="btn btn-dark btn-small" type="button" onclick="togglePrincipalMonthlyFineDue()">CLOSE / OPEN</button>
+            <button class="btn btn-dark btn-small" type="button" onclick="printPrincipalMonthlyFineDue()">PRINT / SAVE PDF</button>
+          </div>
+        </div>
+        <div id="principalMonthlyFineDueBody">
+          <div id="principalMonthlyFineDueNotice" class="notice"></div>
+          <div class="table-wrap">
+            <table class="monthly-due-table">
+              <thead><tr><th style="width:12%">S.NO</th><th>CLASS / SECTION</th><th>OUTSTANDING FINE (RS.)</th></tr></thead>
+              <tbody id="principalMonthlyFineDueTable"><tr><td colspan="3">Loading monthly summary...</td></tr></tbody>
+              <tfoot><tr><th colspan="2">TOTAL OUTSTANDING FINE</th><th id="principalMonthlyFineDueTotal">Rs. 0</th></tr></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="principalStudentListCard" class="card hidden">
+        <div class="section-heading">
+          <div>
+            <h3 id="principalStudentListTitle" style="margin-bottom:4px">Student List</h3>
+            <span id="principalStudentListCount" style="font-size:11px;color:#8794a5"></span>
+          </div>
+          <div class="actions no-print">
+            <button class="btn btn-dark btn-small" type="button" onclick="printCardPdf('principalStudentListCard','PRINCIPAL STUDENT ATTENDANCE LIST')">⬇ DOWNLOAD PDF / PRINT</button>
+            <button class="btn btn-red btn-small" type="button" onclick="closePrincipalStudentList()">CLOSE LIST</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Class</th><th>Roll No</th><th>Student Name</th><th>Father Name</th><th>Status</th>
+              <th class="no-print">WhatsApp</th><th class="no-print">SMS</th>
+            </tr></thead>
+            <tbody id="principalStudentListTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="principalSessionReportCard" class="card hidden">
+        <div class="section-heading">
+          <div>
+            <h3 style="margin-bottom:4px">Session-wise Attendance Report</h3>
+            <span id="principalSessionLabel" style="font-size:12px;color:#718096">Academic Session 2026-27</span>
+          </div>
+          <div class="actions no-print">
+            <button class="btn btn-small btn-dark" onclick="printCardPdf('principalSessionReportCard','PRINCIPAL SESSION ATTENDANCE REPORT')">⬇ DOWNLOAD PDF / PRINT</button>
+            <button class="btn btn-small btn-red" onclick="closeSessionReport(true)">CLOSE</button>
+          </div>
+        </div>
+        <div id="principalSessionNotice" class="notice"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Class</th><th>Roll No</th><th>Student Name</th><th>Father Name</th>
+              <th>Present</th><th>Absent</th><th>C/Leave</th><th>Attendance %</th>
+            </tr></thead>
+            <tbody id="principalSessionTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="principalMonthlyRegisterCard" class="card hidden">
+        <div class="section-heading">
+          <div><h3>Monthly Class Attendance Register</h3><span id="principalMonthlyLabel"></span></div>
+          <div class="actions no-print">
+            <select id="principalRegisterClass"></select>
+            <input type="month" id="principalRegisterMonth">
+            <button class="btn btn-small" onclick="refreshMonthlyRegister(true)">VIEW</button>
+            <button class="btn btn-small btn-dark" onclick="printCardPdf('principalMonthlyRegisterCard','MONTHLY CLASS ATTENDANCE REGISTER')">⬇ PRINT / PDF</button>
+            <button class="btn btn-small btn-red" onclick="closeMonthlyRegister(true)">CLOSE</button>
+          </div>
+        </div>
+        <div class="low-attendance-note">Red row: Monthly attendance below 90% OR session attendance below 85%.</div>
+        <div class="table-wrap"><table class="attendance-register-table"><thead id="principalMonthlyHead"></thead><tbody id="principalMonthlyBody"></tbody></table></div>
+      </div>
+      <div id="principalLowAttendanceCard" class="card hidden">
+        <div class="section-heading">
+          <div><h3>🔴 Low Attendance Students</h3><span id="lowAttendanceLabel"></span></div>
+          <div class="actions no-print">
+            <input type="month" id="lowAttendanceMonth">
+            <button class="btn btn-small" onclick="loadLowAttendance()">REFRESH</button>
+            <button class="btn btn-small btn-dark" onclick="printCardPdf('principalLowAttendanceCard','LOW ATTENDANCE STUDENTS')">⬇ PRINT / PDF</button>
+            <button class="btn btn-small btn-red" onclick="closeLowAttendance()">CLOSE</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Class</th><th>Roll No</th><th>Student Name</th><th>Father Name</th><th>Monthly %</th><th>Session %</th><th>Reason</th></tr></thead><tbody id="lowAttendanceTable"></tbody></table></div>
+      </div>
+      <div id="principalStruckOffCard" class="card hidden">
+        <div class="section-heading">
+          <div><h3>🚫 Struck Off Students Record</h3><span id="principalStruckOffLabel"></span></div>
+          <div class="actions no-print">
+            <button class="btn btn-small" onclick="loadPrincipalStruckOff()">REFRESH</button>
+            <button class="btn btn-small btn-dark" onclick="printCardPdf('principalStruckOffCard','STRUCK OFF STUDENTS RECORD')">⬇ PRINT / PDF</button>
+            <button class="btn btn-small btn-red" onclick="closePrincipalStruckOff()">CLOSE</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Class</th><th>Roll No</th><th>Student Name</th><th>Father Name</th><th>Struck Off Date</th><th>Reason</th><th>Status</th><th>Re-Added Date</th></tr></thead>
+          <tbody id="principalStruckOffTable"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <!-- CHANGE PASSWORD -->
+    <section id="passwordPanel" class="card hidden" style="max-width:450px;margin:20px auto">
+      <h3>Change Password</h3>
+
+      <div class="field">
+        <label>OLD PASSWORD</label>
+        <input type="password" id="oldPassword">
+      </div>
+      <div class="field">
+        <label>NEW PASSWORD</label>
+        <input type="password" id="newPassword">
+      </div>
+      <div class="field">
+        <label>CONFIRM NEW PASSWORD</label>
+        <input type="password" id="confirmPassword">
+      </div>
+
+      <div id="passwordNotice" class="notice"></div>
+
+      <div class="actions">
+        <button class="btn btn-green" onclick="saveNewPassword()">UPDATE PASSWORD</button>
+        <button class="btn btn-dark" onclick="hidePasswordPanel()">CANCEL</button>
+      </div>
+    </section>
+
+    <div id="studentEditModal" class="hidden">
+      <div class="modal-box">
+        <h3>Edit Student Record</h3>
+        <input type="hidden" id="editStudentIndex">
+        <div class="field">
+          <label>STUDENT NAME</label>
+          <input id="editStudentName" type="text" placeholder="Student Name">
+        </div>
+        <div class="field">
+          <label>FATHER NAME</label>
+          <input id="editFatherName" type="text" placeholder="Father Name">
+        </div>
+        <div class="field">
+          <label>PARENT MOBILE NUMBER</label>
+          <input id="editMobile" type="tel" placeholder="03XXXXXXXXX">
+        </div>
+        <div id="editStudentNotice" class="notice"></div>
+        <div class="actions">
+          <button class="btn btn-green" onclick="saveStudentDetails()">SAVE CHANGES</button>
+          <button class="btn btn-dark" onclick="closeStudentEdit()">CANCEL</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <footer class="footer">
+    <div>Government Higher Secondary School Naseer Killi, Mardan</div>
+    <div style="margin-top:5px">School Contact: 03348435318</div>
+    <div style="margin-top:8px">Smart Attendance Management System</div>
+  </footer>
+
+<script>
+  let TOKEN = "";
+  let CURRENT_USER = null;
+  let STUDENT_LIST = [];
+  let PRINCIPAL_DATA = null;
+  let ATTENDANCE_LOCKED = false;
+
+  const $ = id => document.getElementById(id);
+
+  function todayString() {
+    const d = new Date();
+    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0,10);
+  }
+
+  function showNotice(id, message, type) {
+    const el = $(id);
+    el.textContent = message;
+    el.className = "notice " + (type || "info");
+  }
+
+  function hideNotice(id) {
+    $(id).className = "notice";
+    $(id).textContent = "";
+  }
+
+  function showPage(id) {
+    ["loginPage","teacherPage","principalPage"].forEach(p => $(p).classList.add("hidden"));
+    $(id).classList.remove("hidden");
+    $("passwordPanel").classList.add("hidden");
+  }
+
+  function serverError(err, noticeId) {
+    const msg = err && err.message ? err.message : String(err);
+    if (noticeId) showNotice(noticeId, msg, "error");
+    else alert(msg);
+  }
+
+  function showUsernameOptions() {
+    const box = $("usernameOptions");
+    if (box) box.classList.remove("hidden");
+    filterUsernameOptions();
+  }
+
+  function filterUsernameOptions() {
+    const box = $("usernameOptions");
+    if (!box) return;
+    const q = $("username").value.trim().toLowerCase();
+    box.querySelectorAll("button").forEach(btn => {
+      btn.style.display = !q || btn.textContent.toLowerCase().includes(q) ? "block" : "none";
+    });
+    box.classList.remove("hidden");
+  }
+
+  function selectUsername(value) {
+    $("username").value = value;
+    $("usernameOptions").classList.add("hidden");
+    $("password").focus();
+  }
+
+  document.addEventListener("click", event => {
+    const field = document.querySelector(".username-field");
+    if (field && !field.contains(event.target)) $("usernameOptions").classList.add("hidden");
   });
-  const markedDays = Object.keys(monthMarkedDates).length;
-  const sessionMarkedDays = Object.keys(sessionDates).length;
-  const students = getActiveStudentsData_()
-    .filter(s => s.className.toUpperCase() === clsKey)
-    .sort((a,b) => a.roll.localeCompare(b.roll,undefined,{numeric:true}))
-    .map(s => {
-      const key = clsKey + "|" + s.roll;
-      const map = monthStatus[key] || {};
-      let present=0, absent=0, leave=0;
-      const daily = dates.map(day => {
-        const status = map[day] || "";
-        if (status === "Present") present++;
-        else if (status === "Absent") absent++;
-        else if (status === "C/Leave") leave++;
-        return status === "Present" ? "P" : status === "Absent" ? "A" : status === "C/Leave" ? "L" : "";
+
+  let SELECTED_LOGIN_ROLE = "";
+
+  function selectLoginRole(role) {
+    SELECTED_LOGIN_ROLE = role;
+    $("teacherRoleBtn").classList.toggle("active", role === "teacher");
+    $("principalRoleBtn").classList.toggle("active", role === "principal");
+    hideNotice("loginNotice");
+    $("password").focus();
+  }
+
+  function doLogin() {
+    const username = SELECTED_LOGIN_ROLE;
+    const password = $("password").value;
+
+    if (!username || !password) {
+      showNotice("loginNotice",!username ? "Please select Teacher or Principal." : "Please enter your password.","error");
+      return;
+    }
+
+    $("loginBtn").disabled = true;
+    $("loginBtn").textContent = "PLEASE WAIT...";
+
+    google.script.run
+      .withSuccessHandler(result => {
+        TOKEN = result.token;
+        CURRENT_USER = result.user;
+        $("loginBtn").disabled = false;
+        $("loginBtn").textContent = "LOGIN TO SYSTEM";
+        startDashboard();
+      })
+      .withFailureHandler(err => {
+        $("loginBtn").disabled = false;
+        $("loginBtn").textContent = "LOGIN TO SYSTEM";
+        serverError(err,"loginNotice");
+      })
+      .login(username,password);
+  }
+
+  function startDashboard() {
+    if (CURRENT_USER.role === "TEACHER") {
+      $("teacherUser").textContent = "Teacher: " + CURRENT_USER.username;
+      $("teacherDate").value = todayString();
+      showPage("teacherPage");
+      loadClasses("teacherClass");
+    } else if (CURRENT_USER.role === "PRINCIPAL") {
+      $("principalUser").textContent = "Principal: " + CURRENT_USER.username;
+      $("principalDate").value = todayString();
+      $("lowAttendanceMonth").value = currentMonthString();
+      showPage("principalPage");
+      loadClasses("principalClass", true);
+      loadPrincipalDashboard();
+    } else {
+      alert("Unknown user role.");
+      doLogout();
+    }
+  }
+
+  function loadClasses(selectId, includeAll) {
+    google.script.run
+      .withSuccessHandler(classes => {
+        const select = $(selectId);
+        select.innerHTML = includeAll ? '<option value="">All Classes</option>' : '<option value="">Select Class</option>';
+
+        classes.forEach(c => {
+          const op = document.createElement("option");
+          op.value = c;
+          op.textContent = c;
+          select.appendChild(op);
+        });
+      })
+      .withFailureHandler(err => serverError(err))
+      .getClasses(TOKEN);
+  }
+
+  function loadTeacherStudents() {
+    const className = $("teacherClass").value;
+    const date = $("teacherDate").value;
+
+    if (!className) {
+      showNotice("teacherNotice","براہ کرم کلاس منتخب کریں۔","error");
+      return;
+    }
+
+    $("teacherListCard").classList.add("hidden");
+    applyTeacherClassTheme(className);
+
+    google.script.run
+      .withSuccessHandler(list => {
+        STUDENT_LIST = list;
+        ATTENDANCE_LOCKED = !!(list.length && list[0].attendanceLocked);
+        renderTeacherTable();
+        $("teacherListCard").classList.remove("hidden");
+        $("teacherStats").classList.remove("hidden");
+        $("teacherListInfo").textContent = className + " | " + date;
+        if (ATTENDANCE_LOCKED) {
+          showNotice("teacherNotice","اس کلاس کی حاضری اس تاریخ کے لیے پہلے محفوظ ہو چکی ہے۔ اب تبدیلی یا دوبارہ Submit بند ہے۔","info");
+        } else {
+          hideNotice("teacherNotice");
+        }
+        updateTeacherStats();
+        hideNotice("teacherNotice");
+        // Attendance list is the priority. Load fine and struck-off panels after it is visible.
+        window.setTimeout(() => {
+          refreshFineDashboard();
+        }, 250);
+      })
+      .withFailureHandler(err => serverError(err,"teacherNotice"))
+      .getStudents(TOKEN,className,date);
+  }
+
+  function applyTeacherClassTheme(className) {
+    const page = $("teacherPage");
+    page.classList.remove("class-theme-red","class-theme-blue","class-theme-green","class-theme-orange");
+    const value = String(className || "").toUpperCase();
+    if (value.includes("RED")) page.classList.add("class-theme-red");
+    else if (value.includes("BLUE")) page.classList.add("class-theme-blue");
+    else if (value.includes("GREEN")) page.classList.add("class-theme-green");
+    else if (value.includes("ORANGE")) page.classList.add("class-theme-orange");
+  }
+
+  function onTeacherClassChange() {
+    const className = $("teacherClass").value;
+    applyTeacherClassTheme(className);
+    $("teacherListCard").classList.add("hidden");
+    $("struckOffCard").classList.add("hidden");
+    if (className) loadStruckOffStudents();
+  }
+
+  function loadStruckOffStudents() {
+    const className = $("teacherClass").value;
+    if (!className) { $("struckOffCard").classList.add("hidden"); return; }
+    applyTeacherClassTheme(className);
+    $("struckOffCard").classList.remove("hidden");
+    $("struckOffTable").innerHTML = "<tr><td colspan='5'>Loading...</td></tr>";
+    google.script.run
+      .withSuccessHandler(list => {
+        const body = $("struckOffTable");
+        body.innerHTML = "";
+        $("struckOffCount").textContent = (list || []).length + " Students";
+        $("struckOffEmpty").style.display = list && list.length ? "none" : "block";
+        (list || []).forEach(s => {
+          const tr = document.createElement("tr");
+          [s.roll,s.name,s.father,s.struckDate].forEach(v => {
+            const td = document.createElement("td"); td.textContent = v || ""; tr.appendChild(td);
+          });
+          const action = document.createElement("td"); action.className = "no-print";
+          const btn = document.createElement("button"); btn.type = "button";
+          btn.className = "btn btn-small readd-student-btn"; btn.textContent = "RE-ADD STUDENT";
+          btn.onclick = () => reAddStruckOffStudent(s.roll);
+          action.appendChild(btn); tr.appendChild(action); body.appendChild(tr);
+        });
+        if (!list || !list.length) body.innerHTML = "";
+        $("struckOffInfo").textContent = className + " | 6 consecutive school days absent";
+        hideNotice("struckOffNotice");
+      })
+      .withFailureHandler(err => serverError(err,"struckOffNotice"))
+      .getStruckOffStudents(TOKEN,className);
+  }
+
+  function reAddStruckOffStudent(roll) {
+    const className = $("teacherClass").value;
+    if (!confirm("Roll No " + roll + " کو دوبارہ Active کرنا چاہتے ہیں؟")) return;
+    google.script.run
+      .withSuccessHandler(result => {
+        showNotice("struckOffNotice",result.message,"success");
+        loadStruckOffStudents();
+        loadTeacherStudents();
+      })
+      .withFailureHandler(err => serverError(err,"struckOffNotice"))
+      .reAddStudent(TOKEN,className,roll);
+  }
+
+  function renderTeacherTable() {
+    const body = $("teacherTable");
+    body.innerHTML = "";
+
+    STUDENT_LIST.forEach((s,i) => {
+      const tr = document.createElement("tr");
+
+      const roll = document.createElement("td");
+      roll.textContent = s.roll || "";
+
+      const name = document.createElement("td");
+      name.textContent = s.name || "";
+
+      const father = document.createElement("td");
+      father.textContent = s.father || "";
+
+      const statusCell = document.createElement("td");
+      const statusActions = document.createElement("div");
+      statusActions.className = "status-actions";
+
+      const choices = [
+        { value:"Present", label:"Present", className:"present-choice" },
+        { value:"Absent", label:"Absent", className:"absent-choice" },
+        { value:"C/Leave", label:"C/Leave", className:"leave-choice" }
+      ];
+
+      choices.forEach(choice => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "status-choice " + choice.className;
+        button.textContent = choice.label;
+        button.setAttribute("aria-pressed", String((s.status || "Present") === choice.value));
+        if ((s.status || "Present") === choice.value) button.classList.add("active");
+        button.disabled = ATTENDANCE_LOCKED;
+
+        button.addEventListener("click", () => {
+          if (ATTENDANCE_LOCKED) return;
+          STUDENT_LIST[i].status = choice.value;
+          statusActions.querySelectorAll(".status-choice").forEach(b => {
+            b.classList.remove("active");
+            b.setAttribute("aria-pressed", "false");
+          });
+          button.classList.add("active");
+          button.setAttribute("aria-pressed", "true");
+          updateTeacherStats();
+          renderTeacherContactList();
+        });
+
+        statusActions.appendChild(button);
       });
-      const session = sessionCounts[key] || {present:0};
-      const sessionPercent = sessionMarkedDays ? Math.round(session.present / sessionMarkedDays * 1000) / 10 : 0;
-      return {roll:s.roll,name:s.name,father:s.father,daily,present,absent,leave,markedDays,
-        attendancePercent:markedDays ? Math.round(present / markedDays * 1000) / 10 : 0,
-        sessionPercent,sessionMarkedDays};
+
+      statusCell.appendChild(statusActions);
+
+      const editCell = document.createElement("td");
+      editCell.className = "no-print";
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "btn btn-small edit-student-btn";
+      editButton.textContent = "EDIT";
+      editButton.onclick = () => openStudentEdit(i);
+      editCell.appendChild(editButton);
+
+      tr.append(roll,name,father,statusCell,editCell);
+      body.appendChild(tr);
     });
-  const result = {school:CONFIG.SCHOOL,className,month,year,monthNo,daysInMonth,dates,markedDays,students};
-  try { cache.put(cacheKey, JSON.stringify(result), 300); } catch (_) {}
-  return result;
-}
 
-function getLowAttendanceStudents(token, month) {
-  const user = getSession_(token);
-  if (user.role !== "PRINCIPAL") throw new Error("صرف Principal یہ فہرست دیکھ سکتا ہے۔");
-  month = String(month || Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "yyyy-MM")).trim();
-  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("ماہ اور سال درست منتخب کریں۔");
-  const monthlyByClass = {}, monthlyByStudent = {};
-  const attendance = getSheet_(CONFIG.SHEETS.ATTENDANCE);
-  const raw = attendance.getLastRow() > 1 ? attendance.getRange(2,1,attendance.getLastRow()-1,9).getValues() : [];
-  raw.forEach(r => {
-    const day = fineDateKey_(r[0]), cls = String(r[1] || "").trim();
-    const roll = String(r[2] || "").trim(), status = String(r[6] || "").trim();
-    if (!day.startsWith(month+"-") || !cls || !roll || !["Present","Absent","C/Leave"].includes(status)) return;
-    if (!monthlyByClass[cls]) monthlyByClass[cls] = {};
-    monthlyByClass[cls][day] = true;
-    const key = cls.toUpperCase()+"|"+roll;
-    if (!monthlyByStudent[key]) monthlyByStudent[key] = {present:0,seen:{}};
-    if (monthlyByStudent[key].seen[day]) return;
-    monthlyByStudent[key].seen[day] = true;
-    if (status === "Present") monthlyByStudent[key].present++;
-  });
-  const session = getSessionAttendanceReport(token, ""), sessionMap = {};
-  (session.students || []).forEach(s => {
-    sessionMap[s.className.toUpperCase()+"|"+s.roll] = {
-      percent:Number(s.attendancePercent || 0), markedDays:Number(s.markedDays || 0)
-    };
-  });
-  const students = getActiveStudentsData_().map(s => {
-    const key = s.className.toUpperCase()+"|"+s.roll;
-    const count = monthlyByStudent[key] || {present:0};
-    const markedDays = Object.keys(monthlyByClass[s.className] || {}).length;
-    const monthlyPercent = markedDays ? Math.round(count.present / markedDays * 1000) / 10 : 0;
-    const sessionInfo = sessionMap[key] || {percent:0,markedDays:0};
-    const sessionPercent = sessionInfo.percent;
-    return {className:s.className,roll:s.roll,name:s.name,father:s.father,
-      monthlyPercent,sessionPercent,monthlyMarkedDays:markedDays,sessionMarkedDays:sessionInfo.markedDays,
-      lowMonthly:markedDays > 0 && monthlyPercent < 90,
-      lowSession:sessionInfo.markedDays > 0 && sessionPercent < 85};
-  }).filter(s => s.lowMonthly || s.lowSession)
-    .sort((a,b) => a.className.localeCompare(b.className,undefined,{numeric:true}) ||
-      a.roll.localeCompare(b.roll,undefined,{numeric:true}));
-  return {month,session:CONFIG.SESSION_YEAR,students,total:students.length};
-}
-
-
-// ---------------- PRINCIPAL DASHBOARD ----------------
-function getPrincipalDashboard(token, date) {
-  const user = getSession_(token);
-  if (user.role !== "PRINCIPAL") throw new Error("صرف Principal یہ Dashboard دیکھ سکتا ہے۔");
-  date = date || today_();
-  const dashboardCache = CacheService.getScriptCache();
-  const dashboardKey = "GHSS_PRINCIPAL_DASH_" + String(date).replace(/[^0-9]/g, "");
-  const dashboardCached = dashboardCache.get(dashboardKey);
-  if (dashboardCached) { try { return JSON.parse(dashboardCached); } catch (_) {} }
-
-  const attendance = getSheet_(CONFIG.SHEETS.ATTENDANCE);
-  const lastRow = attendance.getLastRow();
-  const data = lastRow > 1 ? attendance.getRange(2,1,lastRow-1,9).getDisplayValues() : [];
-  const rows = [];
-  const attendanceByClass = Object.create(null);
-  let present = 0, absent = 0, leave = 0;
-  data.forEach(r => {
-    if (String(r[0]).trim() !== String(date)) return;
-    const item = {date:r[0],className:r[1],roll:r[2],name:r[3],father:r[4],mobile:r[5],status:r[6],markedBy:r[7]};
-    rows.push(item);
-    const key = String(item.className || "");
-    if (!attendanceByClass[key]) attendanceByClass[key] = {marked:0,present:0,absent:0,leave:0};
-    const a = attendanceByClass[key];
-    a.marked++;
-    if (item.status === "Present") { present++; a.present++; }
-    else if (item.status === "Absent") { absent++; a.absent++; }
-    else if (item.status === "C/Leave") { leave++; a.leave++; }
-  });
-
-  const students = getActiveStudentsData_();
-  const totalsByClass = Object.create(null);
-  students.forEach(s => {
-    const key = String(s.className || "");
-    totalsByClass[key] = (totalsByClass[key] || 0) + 1;
-  });
-  const classes = Object.keys(totalsByClass).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
-  const classSummary = classes.map(c => {
-    const a = attendanceByClass[c] || {marked:0,present:0,absent:0,leave:0};
-    return {className:c,total:totalsByClass[c],marked:a.marked,present:a.present,absent:a.absent,leave:a.leave};
-  });
-
-  const result = {date,school:CONFIG.SCHOOL,totalStudents:students.length,totalMarked:rows.length,
-    present,absent,leave,classSummary,
-    absentStudents:rows.filter(r=>r.status==="Absent"||r.status==="C/Leave"),allRecords:rows};
-  try { dashboardCache.put(dashboardKey, JSON.stringify(result), 45); } catch (_) {}
-  return result;
-}
-function getPrincipalClassRecords(token, date, className) {
-  const user = getSession_(token);
-  if (user.role !== "PRINCIPAL") throw new Error("Access denied.");
-  const dashboard = getPrincipalDashboard(token, date);
-  return dashboard.allRecords.filter(r => !className || r.className === className);
-}
-
-
-// ---------------- OFFLINE ATTENDANCE SYNC ----------------
-// Each locally queued batch has a unique ID. If the browser retries after a timeout,
-// this endpoint will not write the same batch twice.
-function syncOfflineAttendance(token, batch) {
-  const user = getSession_(token);
-  if (user.role !== "TEACHER") throw new Error("صرف Teacher حاضری Sync کر سکتا ہے۔");
-  if (!batch || !batch.id || !batch.className || !Array.isArray(batch.records) || !batch.records.length) {
-    throw new Error("Offline attendance batch نامکمل ہے۔");
-  }
-  const log = getSheet_(CONFIG.SHEETS.OFFLINE_LOG);
-  const last = log.getLastRow();
-  if (last > 1) {
-    const ids = log.getRange(2, 1, last - 1, 1).getDisplayValues().flat();
-    const index = ids.indexOf(String(batch.id));
-    if (index >= 0) {
-      const saved = log.getRange(index + 2, 5).getDisplayValue();
-      try { return JSON.parse(saved); } catch (_) { return {message:"یہ Offline batch پہلے Sync ہو چکا ہے۔", batchId:batch.id}; }
+    renderTeacherContactList();
+    const saveButton = $("attendanceSaveBtn");
+    if (saveButton) {
+      saveButton.disabled = ATTENDANCE_LOCKED;
+      saveButton.textContent = ATTENDANCE_LOCKED ? "ATTENDANCE ALREADY SAVED" : "SAVE ATTENDANCE";
     }
   }
-  // saveAttendance replaces the class/date snapshot, so a retry after a network timeout
-  // cannot create duplicate attendance rows.
-  const result = saveAttendance(token, batch.className, batch.date, batch.records);
-  result.message = "Offline حاضری Google Sheet میں Sync ہوگئی۔";
-  result.batchId = batch.id;
-  log.appendRow([String(batch.id), new Date(), batch.className, batch.date, JSON.stringify(result)]);
-  return result;
-}
 
-// ---------------- GITHUB PWA API BRIDGE ----------------
-// The GitHub Pages PWA sends form POST requests to this web app.
-// The hidden iframe response uses postMessage so the PWA can receive results
-// without relying on google.script.run or cross-origin fetch/CORS.
-function doPost(e) {
-  let request = {};
-  try {
-    const raw = e && e.parameter && e.parameter.payload;
-    if (!raw) throw new Error("API request payload missing.");
-    request = JSON.parse(raw);
-    const method = String(request.method || "");
-    const args = Array.isArray(request.args) ? request.args : [];
-    const allowed = {
-      login: login, logout: logout, changePassword: changePassword,
-      getClasses: getClasses, getStudents: getStudents, getStruckOffStudents: getStruckOffStudents, getPrincipalStruckOffStudents: getPrincipalStruckOffStudents, reAddStudent: reAddStudent,
-      saveAttendance: saveAttendance, syncOfflineAttendance: syncOfflineAttendance,
-      updateStudentDetails: updateStudentDetails,
-      getMonthlyFineReport: getMonthlyFineReport, saveFinePayment: saveFinePayment,
-      getPrincipalDashboard: getPrincipalDashboard,
-      getPrincipalMonthlyFineDueSummary: getPrincipalMonthlyFineDueSummary,
-      getPrincipalClassRecords: getPrincipalClassRecords,
-      getSessionAttendanceReport: getSessionAttendanceReport,
-      getMonthlyAttendanceRegister: getMonthlyAttendanceRegister,
-      getLowAttendanceStudents: getLowAttendanceStudents
-    };
-    if (!Object.prototype.hasOwnProperty.call(allowed, method)) throw new Error("API method not allowed.");
-    const result = allowed[method].apply(null, args);
-    return pwaApiResponse_({id: request.id, ok: true, result: result});
-  } catch (err) {
-    return pwaApiResponse_({id: request.id || "", ok: false, error: err && err.message ? err.message : String(err)});
+  function openStudentEdit(index) {
+    const s = STUDENT_LIST[index];
+    if (!s) return;
+    $("editStudentIndex").value = index;
+    $("editStudentName").value = s.name || "";
+    $("editFatherName").value = s.father || "";
+    $("editMobile").value = s.mobile || "";
+    hideNotice("editStudentNotice");
+    $("studentEditModal").classList.remove("hidden");
   }
+
+  function closeStudentEdit() {
+    $("studentEditModal").classList.add("hidden");
+  }
+
+  function saveStudentDetails() {
+    const index = Number($("editStudentIndex").value);
+    const student = STUDENT_LIST[index];
+    if (!student) return;
+
+    const name = $("editStudentName").value.trim();
+    const father = $("editFatherName").value.trim();
+    const mobile = $("editMobile").value.trim();
+
+    if (!name) {
+      showNotice("editStudentNotice","Student Name درج کریں۔","error");
+      return;
+    }
+
+    google.script.run
+      .withSuccessHandler(result => {
+        STUDENT_LIST[index].name = name;
+        STUDENT_LIST[index].father = father;
+        STUDENT_LIST[index].mobile = mobile;
+        renderTeacherTable();
+        updateTeacherStats();
+        closeStudentEdit();
+        showNotice("teacherNotice", result.message || "Student record updated successfully.","success");
+      })
+      .withFailureHandler(err => serverError(err,"editStudentNotice"))
+      .updateStudentDetails(
+        TOKEN,
+        $("teacherClass").value,
+        student.roll,
+        name,
+        father,
+        mobile
+      );
+  }
+
+  function refreshFineDashboard() {
+    const className = $("teacherClass").value;
+    const selectedDate = $("teacherDate").value || todayString();
+    const month = selectedDate.slice(0,7);
+
+    if (!className) {
+      $("fineDashboardClass").textContent = "Select a class";
+      $("fineDashboardAmount").textContent = "Rs. 0";
+      $("fineDashboardMeta").textContent = "Select a class to view its monthly fine.";
+      $("fineDashboardAttendance").textContent = "0%";
+      return;
+    }
+
+    $("fineDashboardClass").textContent = className + " | " + month;
+    $("fineDashboardAmount").textContent = "Loading...";
+    $("fineDashboardMeta").textContent = "Calculating absent students' fine...";
+    $("fineDashboardAttendance").textContent = "Loading";
+
+    google.script.run
+      .withSuccessHandler(data => {
+        // Ignore an old response if the teacher has changed the class/month meanwhile.
+        if ($("teacherClass").value !== className) return;
+        $("fineDashboardClass").textContent = data.className + " | " + data.month;
+        $("fineDashboardAmount").textContent = "Rs. " + Number(data.totalFine || 0).toLocaleString();
+        $("fineDashboardMeta").textContent =
+          Number(data.studentsWithFine || 0) + " absent students | " +
+          Number(data.totalAbsentDays || 0) + " absent days | Fine is only for Absent.";
+      })
+      .withFailureHandler(err => {
+        $("fineDashboardAmount").textContent = "Rs. 0";
+        $("fineDashboardAttendance").textContent = "0%";
+        $("fineDashboardMeta").textContent = err && err.message ? err.message : "Fine could not be loaded.";
+      })
+      .getMonthlyFineReport(TOKEN,className,month);
+
+    google.script.run
+      .withSuccessHandler(data => {
+        if ($("teacherClass").value !== className) return;
+        $("fineDashboardAttendance").textContent =
+          Number(data.classAttendancePercent || 0).toLocaleString(undefined,{maximumFractionDigits:1}) + "%";
+      })
+      .withFailureHandler(() => {
+        $("fineDashboardAttendance").textContent = "0%";
+      })
+      .getSessionAttendanceReport(TOKEN,className);
+  }
+
+  function openMonthlyFine() {
+    const className = $("teacherClass").value;
+    if (!className) {
+      showNotice("teacherNotice","پہلے کلاس منتخب کریں۔","error");
+      return;
+    }
+    $("fineMonth").value = todayString().slice(0,7);
+    $("fineReportCard").classList.remove("hidden");
+    loadMonthlyFine();
+    $("fineReportCard").scrollIntoView({behavior:"smooth"});
+  }
+
+  function closeFineReport() {
+    $("fineReportCard").classList.add("hidden");
+  }
+
+  function loadMonthlyFine() {
+    const className = $("teacherClass").value;
+    const month = $("fineMonth").value;
+    if (!className || !month) {
+      showNotice("fineNotice","Class اور Month منتخب کریں۔","error");
+      return;
+    }
+
+    google.script.run
+      .withSuccessHandler(data => {
+        $("fineClassLabel").textContent = data.className + " | " + data.month;
+        $("fineGrandTotal").textContent = Number(data.totalFine || 0).toLocaleString();
+        $("fineRateLabel").textContent =
+          "Fine Rate: Rs. " + data.rate + " per absent day. Present and C/Leave = Rs. 0";
+        const body = $("fineReportTable");
+        body.innerHTML = "";
+
+        (data.students || []).forEach(s => {
+          const tr = document.createElement("tr");
+          [s.roll, s.name, s.father, s.absentDays, s.rate, s.fine].forEach(value => {
+            const td = document.createElement("td");
+            td.textContent = value == null ? "" : value;
+            tr.appendChild(td);
+          });
+          body.appendChild(tr);
+        });
+
+        if (!data.students || !data.students.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 6;
+          td.textContent = "No students found in this class.";
+          tr.appendChild(td);
+          body.appendChild(tr);
+        }
+        hideNotice("fineNotice");
+      })
+      .withFailureHandler(err => serverError(err,"fineNotice"))
+      .getMonthlyFineReport(TOKEN,className,month);
+  }
+
+  function printFineReport() {
+    if ($("fineReportCard").classList.contains("hidden")) return;
+    document.body.classList.add("print-fine");
+    window.print();
+  }
+
+  window.addEventListener("afterprint", () => {
+    document.body.classList.remove("print-fine");
+  });
+
+  function renderTeacherContactList() {
+    const body = $("teacherContactTable");
+    if (!body) return;
+
+    body.innerHTML = "";
+    const contactStudents = STUDENT_LIST.filter(s =>
+      s.status === "Absent" || s.status === "C/Leave"
+    );
+
+    $("teacherContactCount").textContent = contactStudents.length + " Students";
+    $("teacherContactEmpty").style.display =
+      contactStudents.length ? "none" : "block";
+
+    contactStudents.forEach(s => {
+      const tr = document.createElement("tr");
+
+      const roll = document.createElement("td");
+      roll.textContent = s.roll || "";
+
+      const name = document.createElement("td");
+      name.textContent = s.name || "";
+
+      const father = document.createElement("td");
+      father.textContent = s.father || "";
+
+      const status = document.createElement("td");
+      status.appendChild(statusBadge(s.status));
+
+      const whatsapp = document.createElement("td");
+      whatsapp.className = "no-print";
+      whatsapp.appendChild(makeWhatsAppLink(s, $("teacherDate").value, true));
+
+      const sms = document.createElement("td");
+      sms.className = "no-print";
+      sms.appendChild(makeSmsLink(s, $("teacherDate").value, true));
+
+      tr.append(roll, name, father, status, whatsapp, sms);
+      body.appendChild(tr);
+    });
+  }
+
+  function updateTeacherStats() {
+    const total = STUDENT_LIST.length;
+    const present = STUDENT_LIST.filter(s => s.status === "Present").length;
+    const absent = STUDENT_LIST.filter(s => s.status === "Absent").length;
+    const leave = STUDENT_LIST.filter(s => s.status === "C/Leave").length;
+
+    $("tTotal").textContent = total;
+    $("tPresent").textContent = present;
+    $("tAbsent").textContent = absent;
+    $("tLeave").textContent = leave;
+  }
+
+  function setAllStatus(status) {
+    if (ATTENDANCE_LOCKED) {
+      showNotice("teacherNotice","یہ حاضری پہلے محفوظ ہو چکی ہے؛ تبدیلی کی اجازت نہیں۔","error");
+      return;
+    }
+    STUDENT_LIST.forEach(s => s.status = status);
+    renderTeacherTable();
+    updateTeacherStats();
+    renderTeacherContactList();
+  }
+
+  function saveTeacherAttendance() {
+    if (ATTENDANCE_LOCKED) {
+      showNotice("teacherNotice","یہ حاضری پہلے محفوظ ہو چکی ہے؛ دوبارہ Submit نہیں ہو سکتی۔","error");
+      return;
+    }
+    if (!STUDENT_LIST.length) {
+      showNotice("teacherNotice","پہلے طلبہ کی فہرست Load کریں۔","error");
+      return;
+    }
+
+    const records = STUDENT_LIST.map(s => ({
+      roll:s.roll,
+      name:s.name,
+      father:s.father,
+      mobile:s.mobile,
+      status:s.status
+    }));
+
+    const btn = document.querySelector("#teacherListCard .btn-green");
+    btn.disabled = true;
+    btn.textContent = "SAVING...";
+
+    google.script.run
+      .withSuccessHandler(result => {
+        btn.disabled = false;
+        btn.textContent = "SAVE ATTENDANCE";
+        ATTENDANCE_LOCKED = true;
+        STUDENT_LIST.forEach(s => s.attendanceLocked = true);
+        const struck = result.newlyStruckOff || [];
+        if (struck.length) {
+          const struckRolls = struck.map(s => String(s.roll));
+          STUDENT_LIST = STUDENT_LIST.filter(s => !struckRolls.includes(String(s.roll)));
+        }
+        renderTeacherTable();
+        updateTeacherStats();
+        refreshFineDashboard();
+        loadStruckOffStudents();
+        const baseMessage = result.message + " Total: " + result.total +
+          " | Present: " + result.present + " | Absent: " + result.absent +
+          " | C/Leave: " + result.leave +
+          (result.submittingGmail ? " | Gmail: " + result.submittingGmail : "");
+        if (struck.length) {
+          const names = struck.map(s => s.name + " (Roll " + s.roll + ")").join(", ");
+          showNotice("teacherNotice", baseMessage + " | STRUCK OFF: " + names + ". Active student total reduced. Original attendance history محفوظ ہے۔", "success");
+        } else {
+          showNotice("teacherNotice",baseMessage,"success");
+        }
+      })
+      .withFailureHandler(err => {
+        btn.disabled = false;
+        btn.textContent = "SAVE ATTENDANCE";
+        serverError(err,"teacherNotice");
+      })
+      .saveAttendance(TOKEN,$("teacherClass").value,$("teacherDate").value,records);
+  }
+
+
+
+  function currentMonthString() { return (todayString() || "").slice(0,7); }
+  function openMonthlyRegister(isPrincipal) {
+    const cardId = isPrincipal ? "principalMonthlyRegisterCard" : "teacherMonthlyRegisterCard";
+    const monthId = isPrincipal ? "principalRegisterMonth" : "teacherRegisterMonth";
+    if (isPrincipal) {
+      const source = $("principalClass"), target = $("principalRegisterClass");
+      target.innerHTML = '<option value="">Select Class</option>';
+      Array.from(source.options).forEach(o => {
+        if (o.value) { const op=document.createElement("option"); op.value=o.value; op.textContent=o.textContent; target.appendChild(op); }
+      });
+    } else if (!$("teacherClass").value) { alert("Please select a class first."); return; }
+    $(monthId).value = currentMonthString();
+    $(cardId).classList.remove("hidden");
+    refreshMonthlyRegister(isPrincipal);
+  }
+  function closeMonthlyRegister(isPrincipal) {
+    $(isPrincipal ? "principalMonthlyRegisterCard" : "teacherMonthlyRegisterCard").classList.add("hidden");
+  }
+  function refreshMonthlyRegister(isPrincipal) {
+    const className = isPrincipal ? $("principalRegisterClass").value : $("teacherClass").value;
+    const month = $(isPrincipal ? "principalRegisterMonth" : "teacherRegisterMonth").value || currentMonthString();
+    if (!className) { alert("Please select a class."); return; }
+    const cardId = isPrincipal ? "principalMonthlyRegisterCard" : "teacherMonthlyRegisterCard";
+    const headId = isPrincipal ? "principalMonthlyHead" : "teacherMonthlyHead";
+    const bodyId = isPrincipal ? "principalMonthlyBody" : "teacherMonthlyBody";
+    const labelId = isPrincipal ? "principalMonthlyLabel" : "teacherMonthlyLabel";
+    $(cardId).classList.remove("hidden");
+    $(bodyId).innerHTML = "<tr><td>Loading monthly register...</td></tr>";
+    google.script.run.withSuccessHandler(data => {
+      $(labelId).textContent = data.className + " | " + data.month + " | Marked school days: " + data.markedDays;
+      const head = $(headId), body = $(bodyId);
+      const header = ["Roll No","Student Name","Father Name"].concat(data.dates.map(d => String(Number(d.slice(-2))))).concat(["P","A","L","Monthly %","Session %"]);
+      head.innerHTML = "";
+      const hr = document.createElement("tr");
+      header.forEach(v => { const th=document.createElement("th"); th.textContent=v; hr.appendChild(th); });
+      head.appendChild(hr); body.innerHTML = "";
+      (data.students || []).forEach(s => {
+        const tr = document.createElement("tr");
+        if ((Number(s.attendancePercent) < 90 && Number(s.markedDays) > 0) ||
+            (Number(s.sessionPercent) < 85 && Number(s.sessionMarkedDays) > 0)) tr.className = "low-attendance-row";
+        const values = [s.roll,s.name,s.father].concat(s.daily || []).concat([s.present,s.absent,s.leave,s.attendancePercent+"%",s.sessionPercent+"%"]);
+        values.forEach(v => { const td=document.createElement("td"); td.textContent=v == null ? "" : v; tr.appendChild(td); });
+        body.appendChild(tr);
+      });
+      if (!data.students || !data.students.length) body.innerHTML = '<tr><td colspan="10">No students found in this class.</td></tr>';
+      $(cardId).scrollIntoView({behavior:"smooth",block:"start"});
+    }).withFailureHandler(err => { $(bodyId).innerHTML = ""; serverError(err); })
+      .getMonthlyAttendanceRegister(TOKEN,className,month);
+  }
+  function loadLowAttendance() {
+    const month = $("lowAttendanceMonth").value || currentMonthString();
+    $("lowAttendanceMonth").value = month;
+    $("principalLowAttendanceCard").classList.remove("hidden");
+    $("lowAttendanceTable").innerHTML = '<tr><td colspan="7">Loading...</td></tr>';
+    google.script.run.withSuccessHandler(data => {
+      $("lowAttendanceLabel").textContent = "Month: " + data.month + " | Session: " + data.session + " | Total: " + data.total;
+      const body = $("lowAttendanceTable"); body.innerHTML = "";
+      (data.students || []).forEach(s => {
+        const tr = document.createElement("tr"); tr.className = "low-attendance-row";
+        const reason = [s.lowMonthly ? "Monthly below 90%" : "",s.lowSession ? "Session below 85%" : ""].filter(Boolean).join(" / ");
+        [s.className,s.roll,s.name,s.father,s.monthlyPercent+"%",s.sessionPercent+"%",reason].forEach(v => {
+          const td=document.createElement("td"); td.textContent=v == null ? "" : v; tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+      if (!data.students || !data.students.length) body.innerHTML = '<tr><td colspan="7">No low-attendance students found.</td></tr>';
+      $("principalLowAttendanceCard").scrollIntoView({behavior:"smooth",block:"start"});
+    }).withFailureHandler(err => { $("lowAttendanceTable").innerHTML = ""; serverError(err); })
+      .getLowAttendanceStudents(TOKEN,month);
+  }
+  function closeLowAttendance() { $("principalLowAttendanceCard").classList.add("hidden"); }
+
+  function loadPrincipalStruckOff() {
+    $("principalStruckOffCard").classList.remove("hidden");
+    $("principalStruckOffTable").innerHTML = '<tr><td colspan="8">Loading...</td></tr>';
+    google.script.run.withSuccessHandler(data => {
+      const body = $("principalStruckOffTable");
+      body.innerHTML = "";
+      const list = (data && data.students) || [];
+      $("principalStruckOffLabel").textContent = "Total records: " + (data.total || 0) +
+        " | Currently Struck Off: " + (data.active || 0) + " | Re-Added: " + (data.reAdded || 0);
+      list.forEach(s => {
+        const tr = document.createElement("tr");
+        if (String(s.status).toUpperCase() === "STRUCK OFF") tr.className = "low-attendance-row";
+        [s.className,s.roll,s.name,s.father,s.struckDate,s.reason,s.status,s.reAddedDate].forEach(v => {
+          const td = document.createElement("td"); td.textContent = v == null ? "" : v; tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+      if (!list.length) body.innerHTML = '<tr><td colspan="8">No struck-off student records found.</td></tr>';
+      $("principalStruckOffCard").scrollIntoView({behavior:"smooth",block:"start"});
+    }).withFailureHandler(err => {
+      $("principalStruckOffTable").innerHTML = ""; serverError(err);
+    }).getPrincipalStruckOffStudents(TOKEN);
+  }
+  function closePrincipalStruckOff() { $("principalStruckOffCard").classList.add("hidden"); }
+
+
+  // Session report: generated from saved daily Attendance records.
+  function loadSessionReport(isPrincipal) {
+    const className = isPrincipal ? $("principalClass").value : $("teacherClass").value;
+    if (!isPrincipal && !className) {
+      alert("براہ کرم پہلے کلاس منتخب کریں۔");
+      return;
+    }
+    const cardId = isPrincipal ? "principalSessionReportCard" : "teacherSessionReportCard";
+    const noticeId = isPrincipal ? "principalSessionNotice" : "teacherSessionNotice";
+    const tableId = isPrincipal ? "principalSessionTable" : "teacherSessionTable";
+    const labelId = isPrincipal ? "principalSessionLabel" : "teacherSessionLabel";
+    $(cardId).classList.remove("hidden");
+    $(tableId).innerHTML = "<tr><td colspan='8'>Loading session report...</td></tr>";
+    google.script.run
+      .withSuccessHandler(data => {
+        $(labelId).textContent = "Academic Session " + data.session + " | " + data.startDate + " to " + data.endDate + " | " + data.className;
+        const body = $(tableId);
+        body.innerHTML = "";
+        (data.students || []).forEach(s => {
+          const tr = document.createElement("tr");
+          const cells = isPrincipal
+            ? [s.className,s.roll,s.name,s.father,s.present,s.absent,s.leave,s.attendancePercent + "%"]
+            : [s.roll,s.name,s.father,s.present,s.absent,s.leave,s.markedDays,s.attendancePercent + "%"];
+          cells.forEach(v => {
+            const td = document.createElement("td");
+            td.textContent = v == null ? "" : v;
+            tr.appendChild(td);
+          });
+          body.appendChild(tr);
+        });
+        if (!data.students || !data.students.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = isPrincipal ? 8 : 8;
+          td.textContent = "No students found.";
+          tr.appendChild(td);
+          body.appendChild(tr);
+        }
+        hideNotice(noticeId);
+        $(cardId).scrollIntoView({behavior:"smooth",block:"start"});
+      })
+      .withFailureHandler(err => serverError(err,noticeId))
+      .getSessionAttendanceReport(TOKEN,className);
+  }
+
+  function closeSessionReport(isPrincipal) {
+    $(isPrincipal ? "principalSessionReportCard" : "teacherSessionReportCard").classList.add("hidden");
+  }
+
+  function printSessionReport(isPrincipal) {
+    const cardId = isPrincipal ? "principalSessionReportCard" : "teacherSessionReportCard";
+    if ($(cardId).classList.contains("hidden")) return;
+    document.body.classList.add(isPrincipal ? "print-session-principal" : "print-session-teacher");
+    window.print();
+  }
+
+  window.addEventListener("afterprint", () => {
+    document.body.classList.remove("print-session-teacher","print-session-principal");
+  });
+
+  // Print/download only the selected dashboard card as an A4 PDF.
+  // In the browser print window choose "Save as PDF" to download the PDF file.
+  function printCardPdf(cardId, reportTitle) {
+    const card = document.getElementById(cardId);
+    if (!card || card.classList.contains("hidden")) {
+      alert("Please open or load this report first.");
+      return;
+    }
+    const clone = card.cloneNode(true);
+    clone.classList.remove("hidden");
+    const clonedDueBody = clone.querySelector("#principalMonthlyFineDueBody");
+    if (clonedDueBody) clonedDueBody.classList.remove("is-closed");
+    clone.querySelectorAll(".no-print,button,.message-btn").forEach(el => el.remove());
+    if (cardId === "teacherStats") {
+      const values = [
+        ["Total Students", document.getElementById("tTotal")?.textContent || "0"],
+        ["Present", document.getElementById("tPresent")?.textContent || "0"],
+        ["Absent", document.getElementById("tAbsent")?.textContent || "0"],
+        ["C/Leave", document.getElementById("tLeave")?.textContent || "0"]
+      ];
+      clone.innerHTML = '<table><thead><tr><th>Attendance Summary</th><th>Total</th></tr></thead><tbody>' +
+        values.map(row => '<tr><td>' + row[0] + '</td><td>' + row[1] + '</td></tr>').join("") +
+        '</tbody></table>';
+    }
+    clone.querySelectorAll(".table-wrap").forEach(el => { el.style.overflow = "visible"; });
+    const dateText = (cardId === "principalSummaryCard")
+      ? (document.getElementById("principalReportDate")?.textContent || "")
+      : (document.getElementById("teacherListInfo")?.textContent ||
+         document.getElementById("principalStudentListCount")?.textContent ||
+         document.getElementById("fineClassLabel")?.textContent ||
+         document.getElementById("teacherSessionLabel")?.textContent ||
+         document.getElementById("principalSessionLabel")?.textContent || "");
+    const win = window.open("", "_blank");
+    if (!win) {
+      alert("Please allow pop-ups for this school attendance website, then try again.");
+      return;
+    }
+    const escapeHtml = value => String(value || "").replace(/[&<>"']/g, ch => ({
+      "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+    }[ch]));
+    const safeTitle = escapeHtml(reportTitle || "ATTENDANCE REPORT");
+    const safeDate = escapeHtml(dateText);
+    win.document.open();
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>${safeTitle}</title>
+      <style>
+        @page { size:${(cardId === "teacherMonthlyRegisterCard" || cardId === "principalMonthlyRegisterCard") ? "A4 landscape" : "A4 portrait"}; margin:10mm; }
+        * { box-sizing:border-box; }
+        body { margin:0; color:#172b45; font-family:Arial,sans-serif; font-size:10pt; }
+        .print-head { text-align:center; border-bottom:2px solid #17365d; padding:0 0 8px; margin-bottom:12px; }
+        .print-school { font-size:17pt; line-height:1.2; font-weight:800; letter-spacing:.2px; }
+        .print-location { font-size:11pt; font-weight:700; margin-top:3px; }
+        .print-report { font-size:12pt; font-weight:800; margin-top:8px; text-transform:uppercase; }
+        .print-date { font-size:9pt; color:#444; margin-top:4px; }
+        .card { width:100%; border:0; padding:0; margin:0; box-shadow:none; border-radius:0; }
+        .section-heading { display:flex; justify-content:space-between; align-items:flex-start; margin:0 0 9px; }
+        h3 { margin:0 0 4px; font-size:12pt; color:#102b4e; }
+        .table-wrap { width:100%; overflow:visible !important; }
+        table { width:100% !important; min-width:0 !important; border-collapse:collapse; table-layout:auto; }
+        th,td { border:1px solid #777; padding:5px 6px; font-size:9pt; color:#111; text-align:left; }
+        th { background:#e9eef5 !important; font-weight:800; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+        tr { break-inside:avoid; page-break-inside:avoid; }
+        #principalSummaryCard th,#principalSummaryCard td { padding:7px 6px; font-size:9pt; }
+        #principalSummaryCard table { table-layout:fixed; }
+        #principalMonthlyFineDueCard { page-break-inside:avoid; break-inside:avoid; }
+        #principalMonthlyFineDueCard h3 { font-size:13pt !important; font-weight:900 !important; }
+        #principalMonthlyFineDueCard th,#principalMonthlyFineDueCard td { font-size:11pt !important; font-weight:900 !important; padding:7px 9px !important; }
+        #principalMonthlyFineDueCard .monthly-due-table { table-layout:fixed; }
+        #principalMonthlyFineDueCard .monthly-due-table th:last-child,
+        #principalMonthlyFineDueCard .monthly-due-table td:last-child { text-align:right; }
+        #principalMonthlyFineDueCard #principalMonthlyFineDueBody.is-closed { display:block !important; }
+        #principalMonthlyFineDueCard .no-print { display:none !important; }
+        #principalMonthlyFineDueCard { page-break-inside:avoid; break-inside:avoid; }
+        .fine-total-box { border:1px solid #777; padding:8px; margin:8px 0; font-weight:700; }
+        .fine-total-box strong { display:inline-block; margin-left:10px; }
+        @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
+      </style></head><body>
+      <header class="print-head">
+        <div class="print-school">GOVT. HIGHER SECONDARY SCHOOL</div>
+        <div class="print-location">NASEER KILLI, MARDAN</div>
+        <div class="print-report">${safeTitle}</div>
+        <div class="print-date">${safeDate}</div>
+      </header>
+      <main>${clone.outerHTML}</main>
+      <script>window.onload=function(){setTimeout(function(){window.focus();window.print();},300);};<\/script>
+      </body></html>`);
+    win.document.close();
+  }
+
+  function loadPrincipalDashboard() {
+    const date = $("principalDate").value || todayString();
+    PRINCIPAL_SUMMARY_FILTER = "";
+    $("principalStudentListCard").classList.add("hidden");
+    document.querySelectorAll(".principal-click-card").forEach(card => card.classList.remove("active"));
+
+    loadPrincipalMonthlyFineDueSummary();
+    google.script.run
+      .withSuccessHandler(data => {
+        PRINCIPAL_DATA = data;
+        renderPrincipalDashboard();
+      })
+      .withFailureHandler(err => serverError(err,"principalNotice"))
+      .getPrincipalDashboard(TOKEN,date);
+  }
+
+  function printPrincipalMonthlyFineDue() {
+    const select = $("principalFineMonthSelect");
+    const value = select ? select.value : "";
+    const option = select && select.selectedOptions ? select.selectedOptions[0] : null;
+    const monthLabel = option ? option.textContent : "SELECTED MONTH";
+    const card = $("principalMonthlyFineDueCard");
+    if (card) card.classList.remove("hidden");
+    printCardPdf("principalMonthlyFineDueCard", "OUTSTANDING FINE SUMMARY — " + monthLabel);
+  }
+
+  function togglePrincipalMonthlyFineDue() {
+    const body = $("principalMonthlyFineDueBody");
+    if (body) body.classList.toggle("is-closed");
+  }
+
+  let PRINCIPAL_MONTHLY_FINE_DUE_DATA = null;
+
+  function loadPrincipalMonthlyFineDueSummary() {
+    const body = $("principalMonthlyFineDueTable");
+    if (body) body.innerHTML = '<tr><td colspan="3">Loading monthly summary...</td></tr>';
+    google.script.run
+      .withSuccessHandler(data => {
+        PRINCIPAL_MONTHLY_FINE_DUE_DATA = data || {months:[],rows:[]};
+        const select = $("principalFineMonthSelect");
+        if (select) {
+          const months = data.months || [];
+          select.innerHTML = "";
+          months.forEach(month => {
+            const option = document.createElement("option");
+            option.value = month;
+            const parts = month.split("-");
+            option.textContent = new Date(Number(parts[0]), Number(parts[1])-1, 1)
+              .toLocaleDateString("en-PK", {month:"long", year:"numeric"});
+            select.appendChild(option);
+          });
+          const currentMonth = todayString().slice(0,7);
+          select.value = months.includes(currentMonth) ? currentMonth : (months[0] || "");
+        }
+        renderPrincipalMonthlyFineDueMonth();
+        hideNotice("principalMonthlyFineDueNotice");
+      })
+      .withFailureHandler(err => serverError(err,"principalMonthlyFineDueNotice"))
+      .getPrincipalMonthlyFineDueSummary(TOKEN);
+  }
+
+  function renderPrincipalMonthlyFineDueMonth() {
+    const data = PRINCIPAL_MONTHLY_FINE_DUE_DATA || {rows:[]};
+    const select = $("principalFineMonthSelect");
+    const selectedMonth = select ? select.value : "";
+    const body = $("principalMonthlyFineDueTable");
+    if (!body) return;
+    body.innerHTML = "";
+    const monthRow = (data.rows || []).find(item => item.month === selectedMonth);
+    const details = monthRow && monthRow.details ? monthRow.details : [];
+    let total = 0;
+    details.forEach((item,index) => {
+      const tr = document.createElement("tr");
+      const serial = document.createElement("td");
+      const cls = document.createElement("td");
+      const amount = document.createElement("td");
+      serial.textContent = String(index + 1);
+      cls.textContent = item.className;
+      amount.textContent = "Rs. " + Number(item.amountDue || 0).toLocaleString("en-PK", {maximumFractionDigits:2});
+      total += Number(item.amountDue || 0);
+      tr.appendChild(serial); tr.appendChild(cls); tr.appendChild(amount);
+      body.appendChild(tr);
+    });
+    if (!details.length) body.innerHTML = '<tr><td colspan="3">No outstanding fine for this month.</td></tr>';
+    $("principalMonthlyFineDueTotal").textContent = "Rs. " + total.toLocaleString("en-PK", {maximumFractionDigits:2});
+    const parts = selectedMonth.split("-");
+    const monthLabel = parts.length === 2
+      ? new Date(Number(parts[0]), Number(parts[1])-1, 1).toLocaleDateString("en-PK", {month:"long", year:"numeric"})
+      : "Selected Month";
+    $("principalMonthlyFineDueInfo").textContent = monthLabel + " — Session " + (data.session || "2026-27");
+  }
+
+  let PRINCIPAL_SUMMARY_FILTER = "";
+
+  function filterPrincipalSummary(filter) {
+    PRINCIPAL_SUMMARY_FILTER = filter || "total";
+    document.querySelectorAll(".principal-click-card").forEach(card => {
+      card.classList.toggle("active", card.dataset.filter === PRINCIPAL_SUMMARY_FILTER);
+    });
+    renderPrincipalStudentList();
+  }
+
+  function renderPrincipalDashboard() {
+    const d = PRINCIPAL_DATA;
+    if (!d) return;
+
+    $("pTotal").textContent = d.totalStudents;
+    $("pPresent").textContent = d.present;
+    $("pAbsent").textContent = d.absent;
+    $("pLeave").textContent = d.leave;
+    $("principalReportDate").textContent = "Report Date: " + d.date;
+
+    // Keep the class-wise summary visible and unchanged when a top card is clicked.
+    const selectedClass = $("principalClass").value;
+    const summary = (d.classSummary || []).filter(c =>
+      !selectedClass || c.className === selectedClass
+    );
+    $("classSummaryTable").innerHTML = "";
+    summary.forEach(c => {
+      const tr = document.createElement("tr");
+      [c.className,c.total,c.present,c.absent,c.leave].forEach(v => {
+        const td = document.createElement("td");
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+      tr.title = "Click to filter this class";
+      tr.addEventListener("click", () => {
+        $("principalClass").value = c.className;
+        renderPrincipalDashboard();
+        if (PRINCIPAL_SUMMARY_FILTER) renderPrincipalStudentList();
+      });
+      $("classSummaryTable").appendChild(tr);
+    });
+
+    if (PRINCIPAL_SUMMARY_FILTER) renderPrincipalStudentList();
+    hideNotice("principalNotice");
+  }
+
+  function renderPrincipalStudentList() {
+    const d = PRINCIPAL_DATA;
+    if (!d || !PRINCIPAL_SUMMARY_FILTER) return;
+
+    const selectedClass = $("principalClass").value;
+    let records = (d.allRecords || []).filter(r =>
+      !selectedClass || r.className === selectedClass
+    );
+    if (PRINCIPAL_SUMMARY_FILTER === "present") records = records.filter(r => r.status === "Present");
+    else if (PRINCIPAL_SUMMARY_FILTER === "absent") records = records.filter(r => r.status === "Absent");
+    else if (PRINCIPAL_SUMMARY_FILTER === "leave") records = records.filter(r => r.status === "C/Leave");
+
+    const titles = {total:"All Attendance Records",present:"Present Students",absent:"Absent Students",leave:"C/Leave Students"};
+    $("principalStudentListTitle").textContent = titles[PRINCIPAL_SUMMARY_FILTER] || "Student List";
+    $("principalStudentListCount").textContent = records.length + " Students | " + d.date;
+    const tbody = $("principalStudentListTable");
+    tbody.innerHTML = "";
+
+    records.forEach(student => {
+      const tr = document.createElement("tr");
+      [student.className,student.roll,student.name,student.father].forEach(value => {
+        const td = document.createElement("td");
+        td.textContent = value || "";
+        tr.appendChild(td);
+      });
+      const statusTd = document.createElement("td");
+      statusTd.appendChild(statusBadge(student.status));
+      tr.appendChild(statusTd);
+      const waTd = document.createElement("td");
+      waTd.className = "no-print";
+      waTd.appendChild(makeWhatsAppLink(student,d.date,true));
+      tr.appendChild(waTd);
+      const smsTd = document.createElement("td");
+      smsTd.className = "no-print";
+      smsTd.appendChild(makeSmsLink(student,d.date,true));
+      tr.appendChild(smsTd);
+      tbody.appendChild(tr);
+    });
+
+    if (!records.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 7;
+      td.textContent = "No student records found for this selection.";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+    $("principalStudentListCard").classList.remove("hidden");
+    $("principalStudentListCard").scrollIntoView({behavior:"smooth",block:"start"});
+  }
+
+  function closePrincipalStudentList() {
+    PRINCIPAL_SUMMARY_FILTER = "";
+    document.querySelectorAll(".principal-click-card").forEach(card => card.classList.remove("active"));
+    $("principalStudentListCard").classList.add("hidden");
+  }
+
+  function statusBadge(status) {
+    const span = document.createElement("span");
+    span.className = "status " +
+      (status === "Present" ? "present" :
+       status === "Absent" ? "absent" : "leave");
+    span.textContent = status;
+    return span;
+  }
+
+  function buildParentNotice(student, date) {
+    const className = student.className || $("teacherClass")?.value || "";
+    const studentName = student.name || "Student";
+    const isLeave = student.status === "C/Leave";
+
+    const englishStatus = isLeave ? "on C/Leave" : "absent";
+    const urduStatus = isLeave ? "آج چھٹی (C/Leave) پر ہے۔" : "آج غیر حاضر ہے۔";
+
+    return "Dear Parent,\n\n" +
+      "Your child " + studentName +
+      " of Class " + className +
+      " is " + englishStatus + " today.\n\n" +
+      "Please contact the school at 03348435318 if necessary.\n\n" +
+      "Regards,\n" +
+      "Government Higher Secondary School Naseer Killi, Mardan\n\n" +
+      "محترم والدین!\n\n" +
+      "آپ کو مطلع کیا جاتا ہے کہ آپ کا بچہ " + studentName +
+      "، جماعت " + className + " " + urduStatus + "\n\n" +
+      "ضرورت پڑنے پر براہِ کرم اسکول سے اس نمبر پر رابطہ کریں:\n" +
+      "03348435318\n\n" +
+      "منجانب:\n" +
+      "گورنمنٹ ہائر سیکنڈری اسکول نصیر کلی، مردان۔";
+  }
+
+  function makeWhatsAppLink(student,date,useParentNotice) {
+    const a = document.createElement("a");
+    const mobile = normalizeMobile(student.mobile);
+
+    if (!mobile) {
+      a.className = "message-btn disabled";
+      a.textContent = "No Number";
+      a.href = "#";
+      return a;
+    }
+
+    let message;
+    if (useParentNotice) {
+      message = buildParentNotice(student,date);
+    } else {
+      const status = student.status || "Absent";
+      message =
+        "Assalam-o-Alaikum.\n\n" +
+        "محترم والد صاحب،\n" +
+        "آپ کو اطلاع دی جاتی ہے کہ آپ کے بچے " + (student.name || "") +
+        " ولد " + (student.father || "") +
+        " کی آج " + date +
+        " کو اسکول حاضری کا اسٹیٹس " + status +
+        " درج کیا گیا ہے۔\n\n" +
+        "Class: " + (student.className || "") + "\n" +
+        "Roll No: " + (student.roll || "") + "\n\n" +
+        "GOVT. HIGHER SECONDARY SCHOOL NASEER KILLI, MARDAN\n" +
+        "School Contact: 03348435318";
+    }
+
+    a.href = "https://wa.me/" + mobile + "?text=" + encodeURIComponent(message);
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.className = "message-btn";
+    a.textContent = "WhatsApp";
+    return a;
+  }
+
+  function makeSmsLink(student,date,useParentNotice) {
+    const a = document.createElement("a");
+    const mobile = normalizeMobile(student.mobile);
+
+    if (!mobile) {
+      a.className = "message-btn disabled";
+      a.textContent = "No Number";
+      a.href = "#";
+      return a;
+    }
+
+    let message;
+    if (useParentNotice) {
+      message = buildParentNotice(student,date);
+    } else {
+      const status = student.status || "Absent";
+      const className = student.className || "";
+      message =
+        "Assalam-o-Alaikum. Mohtaram Walid Sahib, aap ke bachay " +
+        (student.name || "") + " walad " + (student.father || "") +
+        " ki tareekh " + date + " ko hazri " + status +
+        " darj ki gayi hai. Class: " + className +
+        ", Roll No: " + (student.roll || "") +
+        ". GOVT. HIGHER SECONDARY SCHOOL NASEER KILLI, MARDAN. " +
+        "Contact: 03348435318";
+    }
+
+    a.href = "sms:+" + mobile + "?body=" + encodeURIComponent(message);
+    a.className = "message-btn sms-btn";
+    a.textContent = "SMS";
+    return a;
+  }
+
+
+  // Convert Pakistani and international parent numbers to WhatsApp's
+  // required international digits-only format (without +).
+  //
+  // Examples:
+  //  03001234567       -> 923001234567
+  //  3001234567        -> 923001234567
+  //  +923001234567     -> 923001234567
+  //  00966501234567    -> 966501234567
+  //  +966501234567     -> 966501234567
+  //  +971501234567     -> 971501234567
+  //
+  // IMPORTANT: overseas numbers must include their country code (+966,
+  // +971, +44, etc.). A foreign local number beginning with 0 is
+  // indistinguishable from a Pakistani local number unless its country
+  // code is supplied.
+  function normalizeMobile(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+
+    // Keep only digits for the final WhatsApp/SMS address.
+    let digits = raw.replace(/\D/g, "");
+    if (!digits) return "";
+
+    // International access prefix 00 -> remove 00.
+    if (/^\s*00/.test(raw)) {
+      digits = digits.replace(/^00/, "");
+    }
+    // Explicit + means the number is already international.
+    else if (/^\s*\+/.test(raw)) {
+      // Do not add Pakistan's country code.
+    }
+    // Pakistani local mobile / landline written with a leading zero.
+    else if (digits.startsWith("0")) {
+      digits = "92" + digits.substring(1);
+    }
+    // Pakistani mobile written without its leading zero.
+    else if (/^3\d{9}$/.test(digits)) {
+      digits = "92" + digits;
+    }
+    // Already has Pakistan country code.
+    else if (digits.startsWith("92")) {
+      // Keep unchanged.
+    }
+    // Any other number is treated as a country-code-prefixed
+    // international number (e.g. 966..., 971..., 44..., 1...).
+
+    // E.164 permits a maximum of 15 digits. Reject obviously invalid values.
+    if (digits.length < 8 || digits.length > 15) return "";
+    return digits;
+  }
+
+  function showPasswordPanel() {
+    $("passwordPanel").classList.remove("hidden");
+    $("passwordPanel").scrollIntoView({behavior:"smooth"});
+    hideNotice("passwordNotice");
+  }
+
+  function hidePasswordPanel() {
+    $("passwordPanel").classList.add("hidden");
+    $("oldPassword").value = "";
+    $("newPassword").value = "";
+    $("confirmPassword").value = "";
+  }
+
+  function saveNewPassword() {
+    const oldPass = $("oldPassword").value;
+    const newPass = $("newPassword").value;
+    const confirm = $("confirmPassword").value;
+
+    if (!oldPass || !newPass || !confirm) {
+      showNotice("passwordNotice","تمام خانے پُر کریں۔","error");
+      return;
+    }
+
+    if (newPass !== confirm) {
+      showNotice("passwordNotice","نیا Password اور Confirm Password ایک جیسے نہیں۔","error");
+      return;
+    }
+
+    google.script.run
+      .withSuccessHandler(msg => {
+        showNotice("passwordNotice",msg,"success");
+        $("oldPassword").value = "";
+        $("newPassword").value = "";
+        $("confirmPassword").value = "";
+      })
+      .withFailureHandler(err => serverError(err,"passwordNotice"))
+      .changePassword(TOKEN,oldPass,newPass);
+  }
+
+  function doLogout() {
+    const oldToken = TOKEN;
+    TOKEN = "";
+    CURRENT_USER = null;
+    STUDENT_LIST = [];
+    PRINCIPAL_DATA = null;
+    ATTENDANCE_LOCKED = false;
+
+    google.script.run
+      .withSuccessHandler(() => {
+        showPage("loginPage");
+        $("username").value = "";
+        $("password").value = "";
+        hidePasswordPanel();
+      })
+      .withFailureHandler(() => showPage("loginPage"))
+      .logout(oldToken);
+  }
+
+  $("teacherDate").addEventListener("change", () => {
+    refreshFineDashboard();
+  });
+
+  $("principalClass").addEventListener("change", () => {
+    if (PRINCIPAL_DATA) renderPrincipalDashboard();
+  });
+
+  $("password").addEventListener("keydown", e => {
+    if (e.key === "Enter") doLogin();
+  });
+
+/* ==========================================
+   BULK WHATSAPP – ALL ABSENT + C/LEAVE
+   ========================================== */
+
+let BULK_WA_LIST = [];
+let BULK_WA_INDEX = 0;
+let BULK_WA_WINDOW = null;
+
+function startBulkWhatsApp(isPrincipal) {
+
+  let records = [];
+
+  if (isPrincipal) {
+    records = (PRINCIPAL_DATA?.allRecords || []);
+  } else {
+    records = STUDENT_LIST;
+  }
+
+  // Only Absent and C/Leave students
+  BULK_WA_LIST = records.filter(s =>
+    s.status === "Absent" || s.status === "C/Leave"
+  );
+
+  // Remove students without mobile numbers
+  BULK_WA_LIST = BULK_WA_LIST.filter(s =>
+    normalizeMobile(s.mobile)
+  );
+
+  BULK_WA_INDEX = 0;
+  BULK_WA_WINDOW = null;
+
+  if (!BULK_WA_LIST.length) {
+    alert("No Absent or C/Leave students with mobile numbers found.");
+    return;
+  }
+
+  showBulkWhatsAppPanel();
+
+  openNextBulkWhatsApp();
 }
 
-function pwaApiResponse_(data) {
-  const safe = JSON.stringify(data)
-    .replace(/</g, "\\u003c")
-    .replace(/>/g, "\\u003e")
-    .replace(/&/g, "\\u0026");
 
-  const html =
-    '<!doctype html>' +
-    '<html>' +
-    '<head>' +
-    '<meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '</head>' +
-    '<body>' +
-    '<script>' +
-    '(function () {' +
-    '  var response = ' + safe + ';' +
+function showBulkWhatsAppPanel() {
 
-    // Send response to the main GitHub Pages window.
-    '  try {' +
-    '    window.top.postMessage(response, "*");' +
-    '  } catch (e) {}' +
+  let oldPanel = document.getElementById("bulkWhatsAppPanel");
 
-    // Also send to the immediate parent if it is different.
-    '  try {' +
-    '    if (window.parent !== window.top) {' +
-    '      window.parent.postMessage(response, "*");' +
-    '    }' +
-    '  } catch (e) {}' +
+  if (oldPanel) oldPanel.remove();
 
-    '})();' +
-    '</script>' +
-    '</body>' +
-    '</html>';
+  const panel = document.createElement("div");
 
-  return HtmlService
-    .createHtmlOutput(html)
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  panel.id = "bulkWhatsAppPanel";
+
+  panel.style.cssText = `
+    position:fixed;
+    inset:0;
+    z-index:10000;
+    background:rgba(0,0,0,.65);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:18px;
+  `;
+
+  panel.innerHTML = `
+    <div style="
+      background:white;
+      width:100%;
+      max-width:430px;
+      padding:25px;
+      border-radius:18px;
+      text-align:center;
+      box-shadow:0 15px 45px rgba(0,0,0,.3);
+    ">
+
+      <h2 style="color:#15966b;margin-bottom:12px">
+        WhatsApp Bulk Messages
+      </h2>
+
+      <div id="bulkWAProgress"
+        style="font-size:17px;font-weight:800;color:#102b4e">
+        Ready
+      </div>
+
+      <p id="bulkWAStudent"
+        style="margin:15px 0;color:#52647a;font-size:14px">
+      </p>
+
+      <p style="font-size:12px;color:#718096;margin-bottom:18px">
+        Send the current WhatsApp message, return here,
+        and click NEXT PARENT to continue.
+      </p>
+
+      <button id="bulkWANext"
+        style="
+          width:100%;
+          padding:14px;
+          background:#15966b;
+          color:white;
+          border:0;
+          border-radius:10px;
+          font-size:16px;
+          font-weight:800;
+          cursor:pointer;
+        ">
+        NEXT PARENT
+      </button>
+
+      <button id="bulkWAClose"
+        style="
+          width:100%;
+          padding:12px;
+          margin-top:10px;
+          background:#d94c5c;
+          color:white;
+          border:0;
+          border-radius:10px;
+          font-weight:800;
+          cursor:pointer;
+        ">
+        CLOSE
+      </button>
+
+    </div>
+  `;
+
+  document.body.appendChild(panel);
+
+  document.getElementById("bulkWANext").onclick =
+    openNextBulkWhatsApp;
+
+  document.getElementById("bulkWAClose").onclick = () => {
+    panel.remove();
+    BULK_WA_LIST = [];
+    BULK_WA_INDEX = 0;
+    BULK_WA_WINDOW = null;
+  };
 }
- 
 
+
+function openNextBulkWhatsApp() {
+
+  const progress = document.getElementById("bulkWAProgress");
+  const studentLabel = document.getElementById("bulkWAStudent");
+  const nextButton = document.getElementById("bulkWANext");
+
+  if (!progress || !studentLabel || !nextButton) return;
+
+  if (BULK_WA_INDEX >= BULK_WA_LIST.length) {
+
+    progress.textContent = "ALL MESSAGES COMPLETED";
+
+    studentLabel.textContent =
+      "All eligible parent chats have been opened.";
+
+    nextButton.disabled = true;
+    nextButton.textContent = "COMPLETED";
+    nextButton.style.opacity = ".5";
+
+    return;
+  }
+
+  const student = BULK_WA_LIST[BULK_WA_INDEX];
+
+  const mobile = normalizeMobile(student.mobile);
+
+  const date = $("teacherDate")?.value ||
+               $("principalDate")?.value ||
+               todayString();
+
+  const message = buildParentNotice(student, date);
+
+  const url =
+    "https://wa.me/" +
+    mobile +
+    "?text=" +
+    encodeURIComponent(message);
+
+  // Open first chat in a new tab.
+  // Reuse the same tab for the remaining parents.
+  try {
+
+    if (!BULK_WA_WINDOW || BULK_WA_WINDOW.closed) {
+
+      BULK_WA_WINDOW = window.open(url, "_blank");
+
+    } else {
+
+      BULK_WA_WINDOW.location.href = url;
+
+      BULK_WA_WINDOW.focus();
+
+    }
+
+  } catch (error) {
+    alert("Please allow pop-ups for this attendance website.");
+    return;
+  }
+
+  if (!BULK_WA_WINDOW) {
+    alert("Please allow pop-ups for this website and click again.");
+    return;
+  }
+
+  BULK_WA_INDEX++;
+
+  progress.textContent =
+    "Parent " + BULK_WA_INDEX +
+    " of " + BULK_WA_LIST.length;
+
+  studentLabel.textContent =
+    student.name +
+    " | Class: " + (student.className || $("teacherClass")?.value || "") +
+    " | Status: " + student.status;
+
+  nextButton.textContent =
+    BULK_WA_INDEX < BULK_WA_LIST.length
+      ? "NEXT PARENT"
+      : "FINISH CURRENT MESSAGE";
+}
+
+</script>
+</body>
+</html>
