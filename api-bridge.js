@@ -1,11 +1,11 @@
-
 (function () {
   "use strict";
 
   let busy = false;
 
   function request(url, method, args) {
-    return new Promise((resolve, reject) => {
+    return new Promise(function (resolve, reject) {
+
       if (!navigator.onLine) {
         reject(new Error("Device is offline."));
         return;
@@ -23,9 +23,17 @@
         return;
       }
 
+      if (!frame.name) {
+        reject(new Error("API iframe name is missing."));
+        return;
+      }
+
       busy = true;
 
-      const id = "ghss-" + Date.now() + "-" +
+      const id =
+        "ghss-" +
+        Date.now() +
+        "-" +
         Math.random().toString(36).slice(2);
 
       const form = document.createElement("form");
@@ -57,7 +65,9 @@
 
         window.removeEventListener("message", onMessage);
 
-        if (timer) clearTimeout(timer);
+        if (timer) {
+          clearTimeout(timer);
+        }
 
         if (form.parentNode) {
           form.parentNode.removeChild(form);
@@ -67,10 +77,9 @@
       function onMessage(event) {
         const data = event.data;
 
-        // Apps Script HtmlService may send the message
-        // through an internal iframe. Therefore, validate
-        // the unique request ID instead of event.source.
         if (!data || typeof data !== "object") return;
+
+        // صرف اسی درخواست کی منفرد ID قبول کریں
         if (data.id !== id) return;
 
         cleanup();
@@ -78,22 +87,26 @@
         if (data.ok === true) {
           resolve(data.result);
         } else {
-          reject(new Error(
-            data.error || "Apps Script request failed."
-          ));
+          reject(
+            new Error(
+              data.error || "Apps Script request failed."
+            )
+          );
         }
       }
 
       window.addEventListener("message", onMessage);
 
-      timer = setTimeout(() => {
+      timer = setTimeout(function () {
         cleanup();
 
-        reject(new Error(
-          "Server response timed out after 90 seconds. " +
-          "Please check internet and try again. " +
-          "Pending offline attendance remains محفوظ on this device."
-        ));
+        reject(
+          new Error(
+            "Server response timed out after 90 seconds. " +
+            "Check Apps Script deployment and internet. " +
+            "Pending offline attendance is still محفوظ on this device."
+          )
+        );
       }, 90000);
 
       try {
@@ -102,6 +115,7 @@
         cleanup();
         reject(error);
       }
+
     });
   }
 
