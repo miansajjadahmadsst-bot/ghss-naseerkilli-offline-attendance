@@ -12,43 +12,45 @@
       }
 
       if (busy) {
-        reject(new Error("Another request is already running. Please wait."));
+        reject(new Error("Another request is already running."));
         return;
       }
 
       const frame = document.getElementById("ghssApiFrame");
 
       if (!frame) {
-        reject(new Error("API response iframe is missing."));
+        reject(new Error("API iframe not found in index.html."));
         return;
       }
 
+      // Ensure the form has a valid iframe target.
       if (!frame.name) {
-        reject(new Error("API iframe name is missing."));
-        return;
+        frame.name = "ghssApiFrame";
       }
 
       busy = true;
 
-      const id =
-        "ghss-" +
+      const requestId =
+        "GHSS_" +
         Date.now() +
-        "-" +
-        Math.random().toString(36).slice(2);
+        "_" +
+        Math.random().toString(36).substring(2, 15);
 
       const form = document.createElement("form");
       form.method = "POST";
       form.action = url;
       form.target = frame.name;
+      form.acceptCharset = "UTF-8";
       form.style.display = "none";
 
       const input = document.createElement("input");
       input.type = "hidden";
       input.name = "payload";
+
       input.value = JSON.stringify({
-        id: id,
+        id: requestId,
         method: method,
-        args: args || []
+        args: Array.isArray(args) ? args : []
       });
 
       form.appendChild(input);
@@ -65,7 +67,7 @@
 
         window.removeEventListener("message", onMessage);
 
-        if (timer) {
+        if (timer !== null) {
           clearTimeout(timer);
         }
 
@@ -75,12 +77,25 @@
       }
 
       function onMessage(event) {
-        const data = event.data;
+        let data = event.data;
 
-        if (!data || typeof data !== "object") return;
+        // Some wrappers may pass message data as a JSON string.
+        if (typeof data === "string") {
+          try {
+            data = JSON.parse(data);
+          } catch (error) {
+            return;
+          }
+        }
 
-        // صرف اسی درخواست کی منفرد ID قبول کریں
-        if (data.id !== id) return;
+        if (!data || typeof data !== "object") {
+          return;
+        }
+
+        // Match only this exact request.
+        if (data.id !== requestId) {
+          return;
+        }
 
         cleanup();
 
@@ -89,7 +104,7 @@
         } else {
           reject(
             new Error(
-              data.error || "Apps Script request failed."
+              data.error || "Google Apps Script returned an error."
             )
           );
         }
@@ -102,12 +117,12 @@
 
         reject(
           new Error(
-            "Server response timed out after 90 seconds. " +
-            "Check Apps Script deployment and internet. " +
+            "No response received from Google Apps Script. " +
+            "Check the Web App deployment, URL and Apps Script Executions. " +
             "Pending offline attendance is still محفوظ on this device."
           )
         );
-      }, 90000);
+      }, 60000);
 
       try {
         form.submit();
@@ -115,7 +130,6 @@
         cleanup();
         reject(error);
       }
-
     });
   }
 
